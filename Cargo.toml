@@ -26,7 +26,7 @@ tauri-plugin-updater = "=2.14.1"
 # Plugins without a JS package. drag's command is called from api.ts directly.
 tauri-plugin-drag = "=2.1.1"
 tauri-plugin-single-instance = "=2.5.5"
-uniffi = "=0.32.2"
+uniffi = "=0.33.0"
 
 # Everything else is locked by Cargo.lock.
 # The desktop app downloads the optional AI upscaler with the same HTTP client
