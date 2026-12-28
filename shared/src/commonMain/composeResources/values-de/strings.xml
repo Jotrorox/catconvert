@@ -51,6 +51,8 @@
     <string name="from_file">aus %1$s</string>
     <string name="settings_global">Globale Einstellungen</string>
     <string name="version">Version</string>
+    <string name="licenses">Open-Source-Lizenzen</string>
+    <string name="licenses_hint">Diese Bibliotheken lesen und schreiben einige der Dateitypen.</string>
     <string name="error_open">Dieses Bild lässt sich nicht öffnen.</string>
     <string name="error_convert">Das Konvertieren hat nicht geklappt. Versuch eine kleinere Größe oder einen anderen Dateityp.</string>
     <string name="error_save">Das Bild konnte nicht gespeichert werden.</string>

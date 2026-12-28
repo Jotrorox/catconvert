@@ -4,33 +4,44 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.ColorSpace
+import android.graphics.ImageDecoder
 import android.graphics.Matrix
 import android.os.Build
+import androidx.annotation.RequiresApi
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.unit.IntSize
 import androidx.exifinterface.media.ExifInterface
+import dev.jotrorox.catconvert.codecs.Codecs
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
+import java.nio.ByteBuffer
 
-// Bitmap has no HEIC or AVIF encoder.
-actual val writableFormats: Set<ImageFormat> = setOf(ImageFormat.JPG, ImageFormat.PNG, ImageFormat.WEBP)
+actual val writableFormats: Set<ImageFormat> = ImageFormat.entries.toSet()
 
-actual val losslessFormats: Set<ImageFormat> =
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) setOf(ImageFormat.WEBP) else emptySet()
+actual val losslessFormats: Set<ImageFormat> = buildSet {
+    add(ImageFormat.AVIF)
+    add(ImageFormat.JXL)
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) add(ImageFormat.WEBP)
+}
 
-actual val encoderName: String = "Android"
+actual fun encoderName(format: ImageFormat): String = when (format) {
+    ImageFormat.JPG, ImageFormat.PNG, ImageFormat.WEBP -> "Android"
+    ImageFormat.AVIF -> "libaom"
+    ImageFormat.HEIC -> "Kvazaar"
+    ImageFormat.JXL -> "libjxl"
+}
 
 actual fun openImage(bytes: ByteArray): SourceImage {
-    val exif = readExif(bytes)
-    val size = readUprightSize(bytes, exif)
-    return SourceImage(bytes, size.width, size.height, hasLocation = exif.latLong != null)
+    val size = readUprightSize(bytes)
+    return SourceImage(bytes, size.width, size.height, hasLocation = readExif(bytes).latLong != null)
 }
 
 actual fun decodePreview(bytes: ByteArray, edit: Edit, maxSize: Int): ImageBitmap {
-    val size = readUprightSize(bytes, readExif(bytes))
+    val size = readUprightSize(bytes)
     val editedSize = edit.size(size.width, size.height)
     var sample = 1
     while (maxOf(editedSize.width, editedSize.height) / sample > maxSize) sample *= 2
@@ -56,41 +67,119 @@ actual fun encodeImage(source: SourceImage, settings: ConvertSettings, checkCanc
     checkCancelled()
 
     val lossless = settings.lossless && settings.format in losslessFormats
-    val output = ByteArrayOutputStream()
-    // For lossless WEBP this number is the effort. More takes many seconds and saves little.
-    if (!bitmap.compress(settings.compressFormat(lossless), if (lossless) 30 else settings.quality, output)) {
-        throw IOException("Can't encode ${settings.format}")
+    val tags = metadata(source, settings)
+    return when (settings.format) {
+        ImageFormat.JPG -> bitmap.compress(Bitmap.CompressFormat.JPEG, settings.quality).withTags(tags)
+        ImageFormat.PNG -> bitmap.compress(Bitmap.CompressFormat.PNG, settings.quality).withTags(tags)
+        // For lossless WEBP the number is the effort. More takes many seconds and saves little.
+        ImageFormat.WEBP -> bitmap.compress(webpFormat(lossless), if (lossless) 30 else settings.quality).withTags(tags)
+        ImageFormat.AVIF -> bitmap.encode(Codecs.AVIF, settings.quality, lossless, tags)
+        ImageFormat.HEIC -> bitmap.encode(Codecs.HEIC, settings.quality, lossless, tags)
+        ImageFormat.JXL -> bitmap.encode(Codecs.JXL, settings.quality, lossless, tags)
     }
-    return withMetadata(output.toByteArray(), source, settings)
 }
 
-private fun ConvertSettings.compressFormat(lossless: Boolean): Bitmap.CompressFormat = when (format) {
-    ImageFormat.JPG -> Bitmap.CompressFormat.JPEG
-    ImageFormat.PNG -> Bitmap.CompressFormat.PNG
-    ImageFormat.WEBP -> when {
-        Build.VERSION.SDK_INT < Build.VERSION_CODES.R -> @Suppress("DEPRECATION") Bitmap.CompressFormat.WEBP
-        lossless -> Bitmap.CompressFormat.WEBP_LOSSLESS
-        else -> Bitmap.CompressFormat.WEBP_LOSSY
+private fun Bitmap.compress(format: Bitmap.CompressFormat, quality: Int): ByteArray {
+    val output = ByteArrayOutputStream()
+    if (!compress(format, quality, output)) throw IOException("Can't encode $format")
+    return output.toByteArray()
+}
+
+private fun webpFormat(lossless: Boolean): Bitmap.CompressFormat = when {
+    Build.VERSION.SDK_INT < Build.VERSION_CODES.R -> @Suppress("DEPRECATION") Bitmap.CompressFormat.WEBP
+    lossless -> Bitmap.CompressFormat.WEBP_LOSSLESS
+    else -> Bitmap.CompressFormat.WEBP_LOSSY
+}
+
+/** Encodes the bitmap with one of the built-in [Codecs]. */
+private fun Bitmap.encode(format: Int, quality: Int, lossless: Boolean, tags: Map<String, String>): ByteArray {
+    val exif = if (tags.isEmpty()) {
+        null
+    } else {
+        Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
+            .compress(Bitmap.CompressFormat.JPEG, 100)
+            .withTags(tags)
+            .jpegMetadata(EXIF_HEADER)
     }
-    ImageFormat.AVIF, ImageFormat.HEIC -> throw IOException("$format isn't supported")
+    return Codecs.encode(format, toSrgb(), quality, lossless, exif)
+}
+
+private fun Bitmap.toSrgb(): Bitmap {
+    if (config == Bitmap.Config.ARGB_8888 && colorSpace?.isSrgb != false) return this
+    val result = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+    result.setHasAlpha(hasAlpha())
+    Canvas(result).drawBitmap(this, 0f, 0f, null)
+    return result
+}
+
+/** Whether the built-in [Codecs] should read this file, as the system can't or isn't reliable. */
+private fun ByteArray.needsCodecs(): Boolean {
+    fun text(start: Int, end: Int) = String(this, start, (minOf(end, size) - start).coerceAtLeast(0), Charsets.ISO_8859_1)
+    if (text(0, 2) == "\u00FF\u000A" || text(4, 8) == "JXL ") return true
+    if (text(4, 8) != "ftyp") return false
+    // Before Android 14, AVIF goes through the video decoder, which can't read all of them.
+    val isAvif = "avif" in text(8, this[3].toInt() and 0xFF)
+    if (isAvif || Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return true
+    // The system ignores the transparency of HEIC pictures.
+    return try {
+        !Codecs.readInfo(this).opaque
+    } catch (_: IOException) {
+        false
+    }
 }
 
 /** Width and height after applying the Exif rotation. */
-private fun readUprightSize(bytes: ByteArray, exif: ExifInterface): IntSize {
-    val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
-    if (options.outWidth <= 0 || options.outHeight <= 0) throw IOException("Not an image")
-    return if (exif.rotationDegrees % 180 == 0) {
-        IntSize(options.outWidth, options.outHeight)
-    } else {
-        IntSize(options.outHeight, options.outWidth)
+private fun readUprightSize(bytes: ByteArray): IntSize {
+    if (!bytes.needsCodecs()) {
+        val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+        if (options.outWidth > 0 && options.outHeight > 0) {
+            return if (readExif(bytes).rotationDegrees % 180 == 0) {
+                IntSize(options.outWidth, options.outHeight)
+            } else {
+                IntSize(options.outHeight, options.outWidth)
+            }
+        }
     }
+    val info = Codecs.readInfo(bytes)
+    return IntSize(info.width, info.height)
 }
+
+/** Reads the image upright with one of the built-in [Codecs]. */
+private fun decodeWithCodecs(bytes: ByteArray, sample: Int): Bitmap {
+    val info = Codecs.readInfo(bytes)
+    if (!info.srgb && info.opaque && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        // Only the system converts colours, such as those of HDR photos, but it can lose transparency.
+        try {
+            return decodeToSrgb(bytes, sample)
+        } catch (_: IOException) {
+            // Slightly wrong colours are better than no image.
+        }
+    }
+    val bitmap = Bitmap.createBitmap(
+        (info.width + sample - 1) / sample,
+        (info.height + sample - 1) / sample,
+        Bitmap.Config.ARGB_8888,
+    )
+    bitmap.setHasAlpha(!info.opaque)
+    Codecs.decode(bytes, sample, bitmap)
+    return bitmap
+}
+
+@RequiresApi(Build.VERSION_CODES.S)
+private fun decodeToSrgb(bytes: ByteArray, sample: Int): Bitmap =
+    ImageDecoder.decodeBitmap(ImageDecoder.createSource(ByteBuffer.wrap(bytes))) { decoder, _, _ ->
+        decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+        decoder.setTargetSampleSize(sample)
+        decoder.setTargetColorSpace(ColorSpace.get(ColorSpace.Named.SRGB))
+    }
 
 /** Reads the bitmap, shrunk by [sample], and applies the Exif rotation. */
 private fun decode(bytes: ByteArray, sample: Int = 1): Bitmap {
+    if (bytes.needsCodecs()) return decodeWithCodecs(bytes, sample)
     val options = BitmapFactory.Options().apply { inSampleSize = sample }
-    val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options) ?: throw IOException("Can't decode")
+    // Not every device has the decoder that HEIC needs.
+    val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options) ?: return decodeWithCodecs(bytes, sample)
     val exif = readExif(bytes)
     if (exif.rotationDegrees == 0 && !exif.isFlipped) return bitmap
     val matrix = Matrix().apply {
@@ -145,23 +234,33 @@ private fun unpremultiply(pixel: Int): Int {
     return if (alpha == 0 || alpha == 255) pixel else mapColors(pixel) { (it * 255 + alpha / 2) / alpha }
 }
 
-private fun readExif(bytes: ByteArray) = ExifInterface(ByteArrayInputStream(bytes))
+private fun readExif(bytes: ByteArray): ExifInterface {
+    if (!bytes.needsCodecs()) return ExifInterface(ByteArrayInputStream(bytes))
+    val exif = Codecs.readInfo(bytes).exif ?: return ExifInterface(ByteArrayInputStream(ByteArray(0)))
+    return ExifInterface(
+        ByteArrayInputStream(EXIF_HEADER.encodeToByteArray() + exif),
+        ExifInterface.STREAM_TYPE_EXIF_DATA_ONLY,
+    )
+}
 
-private fun withMetadata(bytes: ByteArray, source: SourceImage, settings: ConvertSettings): ByteArray {
-    val tags = buildMap {
-        if (settings.keepMetadata) {
-            val exif = readExif(source.bytes)
-            val kept = if (settings.keepLocation) KEPT_TAGS + LOCATION_TAGS else KEPT_TAGS
-            for (tag in kept) exif.getAttribute(tag)?.let { put(tag, it) }
-        }
-        for ((tag, value) in settings.metadata) if (value.isNotBlank()) put(tag.exifTag, value)
+/** The Exif tags of the new file. */
+private fun metadata(source: SourceImage, settings: ConvertSettings): Map<String, String> = buildMap {
+    if (settings.keepMetadata) {
+        val exif = readExif(source.bytes)
+        val kept = if (settings.keepLocation) KEPT_TAGS + LOCATION_TAGS else KEPT_TAGS
+        for (tag in kept) exif.getAttribute(tag)?.let { put(tag, it) }
     }
-    if (tags.isEmpty()) return bytes
+    for ((tag, value) in settings.metadata) if (value.isNotBlank()) put(tag.exifTag, value)
+}
+
+/** This JPG, PNG or WEBP file with [tags] added. */
+private fun ByteArray.withTags(tags: Map<String, String>): ByteArray {
+    if (tags.isEmpty()) return this
 
     // ExifInterface can only edit files.
-    val file = File.createTempFile("convert", "." + settings.format.extension)
+    val file = File.createTempFile("convert", null)
     try {
-        file.writeBytes(bytes)
+        file.writeBytes(this)
         ExifInterface(file).apply {
             for ((tag, value) in tags) setAttribute(tag, value)
             saveAttributes()

@@ -2,7 +2,9 @@ package dev.jotrorox.catconvert
 
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
+import kotlin.math.abs
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFails
 import kotlin.test.assertTrue
@@ -29,10 +31,9 @@ class CodecTest {
 
     @Test
     fun writesEveryOfferedFormatInEverySize() {
-        assertTrue(writableFormats.containsAll(listOf(ImageFormat.JPG, ImageFormat.PNG, ImageFormat.HEIC)))
-        println("Writable: $writableFormats")
+        assertEquals(ImageFormat.entries.toSet(), writableFormats)
         for (format in writableFormats) {
-            for ((width, height) in listOf(200 to 100, 50 to 26, 320 to 64)) {
+            for ((width, height) in listOf(200 to 100, 50 to 26, 320 to 64, 151 to 77)) {
                 val result = convert(settings.copy(format = format, width = width, height = height))
                 assertEquals(width to height, result.width to result.height, "$format")
                 val left = result.pixel(width / 4, height / 2)
@@ -52,10 +53,74 @@ class CodecTest {
     }
 
     @Test
+    fun onlyJpgLosesTransparency() {
+        for (format in writableFormats) {
+            val pixel = convert(settings.copy(format = format)).pixel(180, 20)
+            assertEquals(if (format == ImageFormat.JPG) 255 else 0, pixel ushr 24, "$format")
+        }
+    }
+
+    /** Many colours, with an odd size. */
+    private val colorful = openImage(
+        Surface.makeRasterN32Premul(151, 77).run {
+            for (y in 0 until 77) {
+                for (x in 0 until 151) {
+                    val pixel = Color.makeRGB(x * 255 / 150, y * 255 / 76, (x * y) % 256)
+                    canvas.drawRect(Rect.makeXYWH(x.toFloat(), y.toFloat(), 1f, 1f), Paint().apply { color = pixel })
+                }
+            }
+            makeImageSnapshot().encodeToData()!!.bytes
+        },
+    )
+
+    private fun SourceImage.pixels(): IntArray =
+        IntArray(width * height).also { decodePreview(bytes).readPixels(it, 0, 0, width, height) }
+
+    @Test
+    fun losslessKeepsEveryPixel() {
+        for (format in losslessFormats) {
+            val file = encodeImage(colorful, ConvertSettings(format, lossless = true, width = 151, height = 77))
+            assertContentEquals(colorful.pixels(), openImage(file).pixels(), "$format")
+        }
+    }
+
+    @Test
+    fun colorsStayCloseWithEveryFormat() {
+        val expected = colorful.pixels()
+        for (format in writableFormats) {
+            val file = encodeImage(colorful, ConvertSettings(format, compression = 5, width = 151, height = 77))
+            val actual = openImage(file).pixels()
+            for (shift in listOf(16, 8)) { // Blue changes too quickly for formats that store fewer colours.
+                val difference = expected.indices.sumOf {
+                    abs((expected[it] shr shift and 0xFF) - (actual[it] shr shift and 0xFF)).toDouble()
+                } / expected.size
+                assertTrue(difference < 12, "$format is off by $difference")
+            }
+        }
+    }
+
+    @Test
     fun moreCompressionMakesSmallerFiles() {
-        assertTrue(
-            encodeImage(source, settings.copy(compression = 90)).size < encodeImage(source, settings.copy(compression = 0)).size,
-        )
+        for (format in writableFormats.filter { it.lossy }) {
+            val sizes = listOf(0, 25, 50, 90).map {
+                encodeImage(colorful, ConvertSettings(format, compression = it, width = 151, height = 77)).size
+            }
+            assertEquals(sizes.sortedDescending(), sizes, "$format")
+        }
+    }
+
+    /** What iOS 16 does with every JPEG XL file. */
+    @Test
+    fun readsJpegXlWithoutTheSystem() {
+        val jxl = settings.copy(format = ImageFormat.JXL, keepMetadata = true, keepLocation = true)
+        val photo = openImage(photoWithLocation(source.bytes))
+        val png = openImage(jxlToPng(encodeImage(photo, jxl)))
+        assertEquals(200 to 100, png.width to png.height)
+        assertTrue(png.hasLocation && "Lens 50mm" in imageProperties(png.bytes).toString())
+
+        val clear = openImage(jxlToPng(encodeImage(source, jxl)))
+        assertEquals(0, clear.pixel(180, 20))
+        assertTrue(!clear.hasLocation && (clear.pixel(20, 20) shr 16 and 0xFF) > 230)
     }
 
     @Test

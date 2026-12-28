@@ -23,9 +23,34 @@ kotlin {
         androidResources {
             enable = true
         }
+        withDeviceTestBuilder {
+            sourceSetTreeName = "test"
+        }.configure {
+            instrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        }
     }
 
-    listOf(iosArm64(), iosSimulatorArm64()).forEach { target ->
+    mapOf(iosArm64() to "iphoneos", iosSimulatorArm64() to "iphonesimulator").forEach { (target, sdk) ->
+        val codecs = rootProject.layout.projectDirectory.dir("codecs")
+        val folder = codecs.dir("build/ios/$sdk")
+        val library = folder.file("libcatcodecs-merged.a")
+        val buildCodecs = tasks.register<Exec>("buildCodecsFor${target.name.replaceFirstChar(Char::uppercase)}") {
+            description = "Builds the image codecs for iOS"
+            inputs.files(codecs.file("CMakeLists.txt"), codecs.file("build-ios.sh"), codecs.file("extract.cmake"))
+            inputs.dir(codecs.dir("src/main/cpp"))
+            outputs.file(library)
+            commandLine("/bin/sh", codecs.file("build-ios.sh"), sdk, folder)
+        }
+        target.compilations.named("main") {
+            cinterops.create("codecs") {
+                includeDirs(codecs.dir("src/main/cpp"))
+                extraOpts("-libraryPath", folder.asFile.path, "-staticLibrary", library.asFile.name)
+                tasks.named(interopProcessingTaskName) {
+                    dependsOn(buildCodecs)
+                    inputs.file(library)
+                }
+            }
+        }
         target.binaries.framework {
             baseName = "Shared"
             isStatic = true
@@ -47,6 +72,11 @@ kotlin {
         androidMain.dependencies {
             implementation(libs.androidx.activity.compose)
             implementation(libs.androidx.exifinterface)
+            implementation(projects.codecs)
+        }
+        getByName("androidDeviceTest").dependencies {
+            implementation(libs.androidx.test.runner)
+            implementation(libs.kotlin.test.junit)
         }
         commonTest.dependencies {
             implementation(libs.kotlin.test)

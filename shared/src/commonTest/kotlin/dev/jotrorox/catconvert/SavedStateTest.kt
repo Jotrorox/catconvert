@@ -29,7 +29,7 @@ class SavedStateTest {
         assertEquals(SavedState(), MemoryStorage("{\"darkMode\": tr").load())
         assertEquals(
             SavedState(compression = 40),
-            MemoryStorage("""{"format": "JXL", "compression": 40, "somethingNew": 1}""").load(),
+            MemoryStorage("""{"format": "FAX", "compression": 40, "somethingNew": 1}""").load(),
         )
     }
 

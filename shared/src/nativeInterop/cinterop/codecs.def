@@ -1,0 +1,4 @@
+package = dev.jotrorox.catconvert.codecs
+headers = codecs.h
+headerFilter = codecs.h
+linkerOpts = -lc++

@@ -17,6 +17,7 @@ enum class ImageFormat(
     WEBP("WEBP", "webp", "image/webp", "org.webmproject.webp"),
     AVIF("AVIF", "avif", "image/avif", "public.avif"),
     HEIC("HEIC", "heic", "image/heic", "public.heic"),
+    JXL("JPEG XL", "jxl", "image/jxl", "public.jpeg-xl"),
 }
 
 enum class Scaling(val label: String) {

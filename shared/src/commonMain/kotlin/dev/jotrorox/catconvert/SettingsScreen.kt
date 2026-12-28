@@ -33,6 +33,7 @@ fun SettingsScreen(model: ConverterViewModel) = Page {
         )
         InfoRow(stringResource(Res.string.version), VERSION)
     }
+    LicensesPanel()
 }
 
 @Composable

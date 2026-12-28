@@ -5,18 +5,43 @@ package dev.jotrorox.catconvert
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.unit.IntSize
+import dev.jotrorox.catconvert.codecs.CAT_AVIF
+import dev.jotrorox.catconvert.codecs.CAT_BGRA
+import dev.jotrorox.catconvert.codecs.CAT_JXL
+import dev.jotrorox.catconvert.codecs.CAT_WEBP
+import dev.jotrorox.catconvert.codecs.cat_bitmap
+import dev.jotrorox.catconvert.codecs.cat_decode
+import dev.jotrorox.catconvert.codecs.cat_encode
+import dev.jotrorox.catconvert.codecs.cat_format
+import dev.jotrorox.catconvert.codecs.cat_free
+import dev.jotrorox.catconvert.codecs.cat_free_info
+import dev.jotrorox.catconvert.codecs.cat_info
+import dev.jotrorox.catconvert.codecs.cat_options
+import dev.jotrorox.catconvert.codecs.cat_read_info
 import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
 import kotlinx.cinterop.BetaInteropApi
+import kotlinx.cinterop.ByteVar
+import kotlinx.cinterop.CPointer
+import kotlinx.cinterop.CPointerVar
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.IntVar
+import kotlinx.cinterop.MemScope
+import kotlinx.cinterop.UByteVar
 import kotlinx.cinterop.addressOf
+import kotlinx.cinterop.alloc
+import kotlinx.cinterop.allocArrayOf
+import kotlinx.cinterop.convert
 import kotlinx.cinterop.get
+import kotlinx.cinterop.memScoped
+import kotlinx.cinterop.ptr
 import kotlinx.cinterop.readBytes
 import kotlinx.cinterop.reinterpret
 import kotlinx.cinterop.set
+import kotlinx.cinterop.toKString
 import kotlinx.cinterop.usePinned
+import kotlinx.cinterop.value
 import org.jetbrains.skia.ColorAlphaType
 import org.jetbrains.skia.ColorType
 import org.jetbrains.skia.Image
@@ -32,6 +57,8 @@ import platform.CoreGraphics.CGBitmapContextCreate
 import platform.CoreGraphics.CGBitmapContextCreateImage
 import platform.CoreGraphics.CGBitmapContextGetBytesPerRow
 import platform.CoreGraphics.CGBitmapContextGetData
+import platform.CoreGraphics.CGBitmapContextGetHeight
+import platform.CoreGraphics.CGBitmapContextGetWidth
 import platform.CoreGraphics.CGColorSpaceCreateWithName
 import platform.CoreGraphics.CGContextConcatCTM
 import platform.CoreGraphics.CGContextDrawImage
@@ -62,6 +89,7 @@ import platform.ImageIO.CGImageDestinationCopyTypeIdentifiers
 import platform.ImageIO.CGImageDestinationCreateWithData
 import platform.ImageIO.CGImageDestinationFinalize
 import platform.ImageIO.CGImageSourceCopyPropertiesAtIndex
+import platform.ImageIO.CGImageSourceCopyTypeIdentifiers
 import platform.ImageIO.CGImageSourceCreateThumbnailAtIndex
 import platform.ImageIO.CGImageSourceCreateWithData
 import platform.ImageIO.CGImageSourceRef
@@ -95,17 +123,33 @@ import platform.ImageIO.kCGImageSourceCreateThumbnailFromImageAlways
 import platform.ImageIO.kCGImageSourceCreateThumbnailWithTransform
 import platform.ImageIO.kCGImageSourceThumbnailMaxPixelSize
 import platform.posix.memcpy
+import platform.posix.size_tVar
+import platform.zlib.crc32
 
 class ImageException(message: String) : Exception(message)
 
 actual val writableFormats: Set<ImageFormat> by lazy {
     val identifiers = CFBridgingRelease(CGImageDestinationCopyTypeIdentifiers()) as List<*>
-    ImageFormat.entries.filter { it.typeIdentifier in identifiers }.toSet()
+    ImageFormat.entries.filter { it.codec != null || it.typeIdentifier in identifiers }.toSet()
 }
 
-actual val losslessFormats: Set<ImageFormat> = emptySet()
+actual val losslessFormats: Set<ImageFormat> = setOf(ImageFormat.WEBP, ImageFormat.AVIF, ImageFormat.JXL)
 
-actual val encoderName: String = "Image I/O"
+actual fun encoderName(format: ImageFormat): String = when (format) {
+    ImageFormat.JPG, ImageFormat.PNG, ImageFormat.HEIC -> "Image I/O"
+    ImageFormat.WEBP -> "libwebp"
+    ImageFormat.AVIF -> "libaom"
+    ImageFormat.JXL -> "libjxl"
+}
+
+/** The built-in codec that writes this format, or null when Image I/O does. */
+private val ImageFormat.codec: cat_format?
+    get() = when (this) {
+        ImageFormat.JPG, ImageFormat.PNG, ImageFormat.HEIC -> null
+        ImageFormat.WEBP -> CAT_WEBP
+        ImageFormat.AVIF -> CAT_AVIF // Not every device can write it with Image I/O.
+        ImageFormat.JXL -> CAT_JXL
+    }
 
 actual fun openImage(bytes: ByteArray): SourceImage = withImageSource(bytes) { source ->
     val size = source.size()
@@ -130,13 +174,13 @@ actual fun encodeImage(source: SourceImage, settings: ConvertSettings, checkCanc
             val opaque = settings.format == ImageFormat.JPG || image.isOpaque
             image.withEdit(settings.edit, IntSize(source.width, source.height), opaque) { original, width, height ->
                 checkCancelled()
-                val properties = imageSource.outputProperties(settings)
+                val metadata = imageSource.outputMetadata(settings)
                 if (width == settings.width && height == settings.height) {
-                    original.encode(settings.format, properties)
+                    original.encode(settings, metadata, opaque)
                 } else {
                     withContext(settings.width, settings.height, opaque) { scaled ->
                         scale(original, scaled, IntSize(width, height), settings, opaque, checkCancelled)
-                        scaled.encode(settings.format, properties)
+                        scaled.encode(settings, metadata, opaque)
                     }
                 }
             }
@@ -173,7 +217,8 @@ private fun scale(
 
 private inline fun <T> withImageSource(bytes: ByteArray, block: (CGImageSourceRef) -> T): T {
     if (bytes.isEmpty()) throw ImageException("Empty file")
-    val data = CFBridgingRetain(bytes.toNSData())
+    val readable = if (!readsJxl && bytes.isJxl()) jxlToPng(bytes) else bytes
+    val data = CFBridgingRetain(readable.toNSData())
     @Suppress("UNCHECKED_CAST")
     val source = CGImageSourceCreateWithData(data as CFDataRef, null)
     CFRelease(data)
@@ -281,13 +326,11 @@ private inline fun <T> CGImageRef.withEdit(
     }
 }
 
-/** Quality and metadata for the new file. */
-private fun CGImageSourceRef.outputProperties(settings: ConvertSettings): Map<String, Any?> {
+/** The metadata of the new file, as Image I/O expects it. */
+private fun CGImageSourceRef.outputMetadata(settings: ConvertSettings): Map<String, Any?> {
     val exif = mutableMapOf<Any?, Any?>()
     val tiff = mutableMapOf<Any?, Any?>()
-    val result = mutableMapOf<String, Any?>(
-        kCGImageDestinationLossyCompressionQuality.string to settings.quality / 100.0,
-    )
+    val result = mutableMapOf<String, Any?>()
     if (settings.keepMetadata) {
         val original = properties()
         (original[kCGImagePropertyExifDictionary.string] as? Map<*, *>)?.let { exif.putAll(it) }
@@ -352,6 +395,98 @@ private fun CGContextRef.draw(image: CGImageRef, width: Int, height: Int) {
 }
 
 private fun CGContextRef.pixels() = CGBitmapContextGetData(this)!!.reinterpret<IntVar>()
+
+private fun CGContextRef.encode(settings: ConvertSettings, metadata: Map<String, Any?>, opaque: Boolean): ByteArray {
+    val codec = settings.format.codec
+    return if (codec == null) {
+        val quality = kCGImageDestinationLossyCompressionQuality.string to settings.quality / 100.0
+        encode(settings.format, metadata + quality)
+    } else {
+        encode(codec, settings.quality, settings.lossless, metadata, opaque)
+    }
+}
+
+/** Encodes with a codec from codecs.h. */
+private fun CGContextRef.encode(
+    codec: cat_format,
+    quality: Int,
+    lossless: Boolean,
+    metadata: Map<String, Any?>,
+    opaque: Boolean,
+): ByteArray = memScoped {
+    val jpeg = if (metadata.isEmpty()) null else withContext(1, 1, opaque = true) { it.encode(ImageFormat.JPG, metadata) }
+    val exif = jpeg?.jpegMetadata(EXIF_HEADER)
+    val xmp = jpeg?.jpegMetadata(XMP_HEADER)
+    val options = alloc<cat_options>()
+    options.quality = quality
+    options.lossless = lossless
+    options.exif = exif?.let { allocArrayOf(it).reinterpret() }
+    options.exif_size = exif?.size.orZero()
+    options.xmp = xmp?.let { allocArrayOf(it).reinterpret() }
+    options.xmp_size = xmp?.size.orZero()
+
+    val file = alloc<CPointerVar<UByteVar>>()
+    val size = alloc<size_tVar>()
+    checkCodec(cat_encode(codec, bitmap(this@encode, opaque), options.ptr, file.ptr, size.ptr))
+    try {
+        file.value!!.readBytes(size.value.toInt())
+    } finally {
+        cat_free(file.value)
+    }
+}
+
+private fun Int?.orZero() = (this ?: 0).toULong()
+
+/** Lets the built-in codecs read or write the pixels of [context]. */
+private fun MemScope.bitmap(context: CGContextRef, isOpaque: Boolean): CPointer<cat_bitmap> = alloc<cat_bitmap>().apply {
+    pixels = CGBitmapContextGetData(context)!!.reinterpret()
+    width = CGBitmapContextGetWidth(context).toInt()
+    height = CGBitmapContextGetHeight(context).toInt()
+    row_bytes = CGBitmapContextGetBytesPerRow(context)
+    order = CAT_BGRA
+    opaque = isOpaque
+}.ptr
+
+private fun checkCodec(error: CPointer<ByteVar>?) {
+    if (error != null) throw ImageException(error.toKString())
+}
+
+/** False before iOS 17. */
+private val readsJxl: Boolean by lazy {
+    ImageFormat.JXL.typeIdentifier in CFBridgingRelease(CGImageSourceCopyTypeIdentifiers()) as List<*>
+}
+
+private fun ByteArray.isJxl(): Boolean {
+    fun startsWith(vararg bytes: Int) = size >= bytes.size && bytes.indices.all { this[it] == bytes[it].toByte() }
+    return startsWith(0xFF, 0x0A) || startsWith(0, 0, 0, 12, 'J'.code, 'X'.code, 'L'.code, ' '.code)
+}
+
+/** The same image, with its Exif data, for an Image I/O that can't read JPEG XL. */
+internal fun jxlToPng(bytes: ByteArray): ByteArray = memScoped {
+    bytes.usePinned { pinned ->
+        val file = pinned.addressOf(0).reinterpret<UByteVar>()
+        val info = alloc<cat_info>()
+        checkCodec(cat_read_info(file, bytes.size.convert(), info.ptr))
+        val exif = info.exif?.readBytes(info.exif_size.toInt())
+        val width = info.width
+        val height = info.height
+        val opaque = info.opaque
+        cat_free_info(info.ptr)
+        val png = withContext(width, height, opaque) { context ->
+            checkCodec(cat_decode(file, bytes.size.convert(), 1, bitmap(context, opaque)))
+            context.encode(ImageFormat.PNG, emptyMap())
+        }
+        // After the signature and the header, which always comes first.
+        if (exif == null) png else png.copyOf(33) + pngChunk("eXIf", exif) + png.copyOfRange(33, png.size)
+    }
+}
+
+private fun pngChunk(type: String, content: ByteArray): ByteArray {
+    fun bytes(value: Int) = ByteArray(4) { (value shr (24 - it * 8)).toByte() }
+    val body = type.encodeToByteArray() + content
+    val checksum = body.usePinned { crc32(0u, it.addressOf(0).reinterpret(), body.size.convert()) }
+    return bytes(content.size) + body + bytes(checksum.toInt())
+}
 
 private fun CGContextRef.encode(format: ImageFormat, properties: Map<String, Any?>): ByteArray {
     val output = NSMutableData()

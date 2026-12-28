@@ -261,7 +261,7 @@ private fun FormatPanel(settings: ConvertSettings, onChange: (ConvertSettings) -
     }
 
     Expandable(stringResource(Res.string.advanced), advancedOpen, { advancedOpen = it }) {
-        InfoRow(stringResource(Res.string.encoder), encoderName)
+        InfoRow(stringResource(Res.string.encoder), encoderName(settings.format))
         InfoRow(stringResource(Res.string.bit_depth), stringResource(Res.string.bit_depth_value))
         val quality = stringResource(Res.string.quality)
         val value = stringResource(if (isLossless) Res.string.lossless else Res.string.lossy)

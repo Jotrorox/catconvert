@@ -2,10 +2,14 @@
 
 [tools]
 java = "zulu-17.68.203.0"
+# For the image codecs in the iOS app. Android gets them from its SDK.
+cmake = "4.5.2"
+ninja = "1.13.2"
 
 [tasks.android]
 description = "Build the Android debug app and install it on the connected device"
-run = "./gradlew :androidApp:installDebug"
+# The codecs take minutes to compile for each processor type, and phones only need this one.
+run = "./gradlew :androidApp:installDebug -Pcatconvert.abis=arm64-v8a"
 
 [tasks.build-android]
 description = "Build the Android debug APK"
@@ -14,6 +18,10 @@ run = "./gradlew :androidApp:assembleDebug"
 [tasks.build-ios]
 description = "Build the iOS app for the simulator (macOS with Xcode)"
 run = "xcodebuild -project iosApp/iosApp.xcodeproj -scheme iosApp -configuration Debug -sdk iphonesimulator -derivedDataPath iosApp/build build"
+
+[tasks.test-android]
+description = "Run the shared and Android tests on the connected device or emulator"
+run = "./gradlew :shared:connectedAndroidDeviceTest -Pcatconvert.abis=arm64-v8a"
 
 [tasks.test-ios]
 description = "Run the shared and iOS tests in the simulator (macOS with Xcode)"

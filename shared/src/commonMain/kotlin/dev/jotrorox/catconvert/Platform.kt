@@ -10,7 +10,8 @@ expect val writableFormats: Set<ImageFormat>
 /** The lossy formats this device can also write without loss. */
 expect val losslessFormats: Set<ImageFormat>
 
-expect val encoderName: String
+/** The library or system part that writes [format]. */
+expect fun encoderName(format: ImageFormat): String
 
 /** A local time. The pattern letters are the ones Java and Apple share. */
 expect fun formatTime(pattern: String, epochMillis: Long): String

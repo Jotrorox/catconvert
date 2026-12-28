@@ -1,6 +1,7 @@
 # --- Gradle / Kotlin / Android ---
 .gradle/
 .kotlin/
+.cxx/
 build/
 local.properties
 captures/
