@@ -15,6 +15,10 @@ type Props = {
   onBitrate?: ((kbps: number | null) => void) | undefined;
   /** Where the exact bitrate starts, in kbit/s: about what the level gives now. */
   suggestedBitrate?: (() => number) | undefined;
+  /** What the slider is called, "Quality" unless given. */
+  title?: string | undefined;
+  /** Names of its low, middle and high thirds, `QUALITY_STEPS` unless given. */
+  steps?: readonly string[] | undefined;
 };
 
 /** Kbit/s to the Mbps the field shows, to a tenth (or a hundredth below 1 Mbps). */
@@ -59,7 +63,7 @@ export const QualityField: Component<Props> = (props) => {
     <div class="field">
       <div class="quality-head">
         <label class="field-label" for={exact() ? "video-bitrate" : "quality"}>
-          {exact() ? "Video bitrate" : "Quality"}
+          {exact() ? "Video bitrate" : (props.title ?? "Quality")}
         </label>
         <Show when={props.onBitrate}>
           <fieldset class="format-chips quality-modes" aria-label="Set quality by">
@@ -99,9 +103,15 @@ export const QualityField: Component<Props> = (props) => {
               onInput={(event) => props.onChange(event.currentTarget.valueAsNumber)}
             />
             <div class="range-scale">
-              <For each={QUALITY_STEPS}>
-                {(name) => (
-                  <span classList={{ active: qualityStep(props.quality) === name }}>{name}</span>
+              <For each={props.steps ?? QUALITY_STEPS}>
+                {(name, index) => (
+                  <span
+                    classList={{
+                      active: QUALITY_STEPS.indexOf(qualityStep(props.quality)) === index(),
+                    }}
+                  >
+                    {name}
+                  </span>
                 )}
               </For>
             </div>

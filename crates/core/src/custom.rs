@@ -77,7 +77,7 @@ pub fn custom_plan(
         let missing = match call.tool {
             Tool::Cjxl => !support.jxl.cjxl,
             Tool::Djxl => !support.jxl.djxl,
-            Tool::Ffmpeg | Tool::Scrub | Tool::Upscale => false,
+            Tool::Ffmpeg | Tool::Scrub | Tool::Upscale | Tool::Vectorize => false,
         };
         if missing {
             return Err(invalid(format!(
@@ -330,7 +330,8 @@ fn parse(text: &str) -> Result<Vec<Call>> {
     Ok(calls)
 }
 
-const TOOLS: &str = "ffmpeg, cjxl, djxl, realesrgan-ncnn-vulkan and catconvert scrub";
+const TOOLS: &str =
+    "ffmpeg, cjxl, djxl, realesrgan-ncnn-vulkan, catconvert scrub and catconvert vectorize";
 
 fn call(words: Vec<String>) -> Result<Call> {
     let mut words = words.into_iter();
@@ -342,6 +343,7 @@ fn call(words: Vec<String>) -> Result<Call> {
         "realesrgan-ncnn-vulkan" => Tool::Upscale,
         "catconvert" => match words.next().as_deref() {
             Some("scrub") => Tool::Scrub,
+            Some("vectorize") => Tool::Vectorize,
             Some(other) => {
                 return Err(invalid(format!(
                     "catconvert {other} can't run here. Commands can use {TOOLS}."
@@ -579,6 +581,16 @@ fn outputs(call: &Call) -> Result<Vec<String>> {
                 ));
             }
         },
+        Tool::Vectorize => {
+            let args: Vec<std::ffi::OsString> = call.args.iter().map(Into::into).collect();
+            if crate::vector::parse_step(&args).is_none() {
+                return Err(invalid(format!(
+                    "catconvert vectorize takes a PAM input, an SVG output, --colors auto or 2 to {} and --detail 0 to 100",
+                    crate::MAX_COLORS
+                )));
+            }
+            outputs.push(call.args[1].clone());
+        }
     }
     Ok(outputs)
 }
@@ -697,6 +709,7 @@ fn default_weight(tool: Tool) -> f32 {
         Tool::Djxl => 0.2,
         Tool::Scrub => 0.05,
         Tool::Upscale => 0.85,
+        Tool::Vectorize => 0.5,
     }
 }
 

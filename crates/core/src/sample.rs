@@ -11,7 +11,7 @@
 //!   the comparison.
 //! - The **converted** half runs the real [`plan`](crate::plan) with the
 //!   current settings, so it is encoded exactly as converting would.
-//!   Pictures in formats every webview shows (PNG, JPEG, WebP) are shown as
+//!   Pictures in formats every webview shows (PNG, JPEG, WebP, SVG) are shown as
 //!   written; everything else, and every video, is decoded to a PNG.
 //!
 //! Videos and animations are sampled as a short clip that ends on the frame
@@ -223,7 +223,7 @@ pub fn sample_plan(
             let shows_itself = !moving
                 && matches!(
                     format,
-                    OutputFormat::Png | OutputFormat::Jpg | OutputFormat::Webp
+                    OutputFormat::Png | OutputFormat::Jpg | OutputFormat::Webp | OutputFormat::Svg
                 );
             let decode = (!shows_itself).then(|| SampleDecode {
                 to: dir.join("shown.png"),
@@ -384,6 +384,8 @@ impl Samples {
     /// a time past the end shows the last frame) as a PNG whose short side
     /// is at most `limit`, to compare a result with its original.
     /// `tone_map` turns an HDR video into SDR as the original half is.
+    /// A traced SVG, which ffmpeg can't read but every webview shows at any
+    /// size, is copied as it is.
     ///
     /// # Errors
     ///
@@ -404,6 +406,18 @@ impl Samples {
             })?
             .len();
         let dir = self.slot()?;
+        if is_svg(path) {
+            let out = dir.join("file.svg");
+            std::fs::copy(path, &out).map_err(|source| Error::Io {
+                path: path.to_path_buf(),
+                source,
+            })?;
+            return Ok(Sample {
+                path: out,
+                bytes: Some(bytes),
+                exact: true,
+            });
+        }
         let out = dir.join("file.png");
         let at = if at_secs.is_finite() {
             at_secs.max(0.0)
@@ -425,6 +439,12 @@ impl Samples {
             exact: true,
         })
     }
+}
+
+/// Whether `path` names an SVG file.
+fn is_svg(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("svg"))
 }
 
 #[cfg(test)]
@@ -839,6 +859,26 @@ mod tests {
         let tools: Vec<Tool> = original.plan.steps.iter().map(|s| s.tool).collect();
         assert_eq!(tools, [Tool::Djxl, Tool::Ffmpeg]);
         assert_eq!(original.plan.scratch.len(), 1);
+    }
+
+    #[test]
+    fn a_finished_svg_is_shown_as_it_is() {
+        let Ok(ffmpeg) = crate::Ffmpeg::locate() else {
+            eprintln!("ffmpeg not found; skipping SVG comparison test");
+            return;
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let svg = dir.path().join("logo.SVG");
+        let text = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"4\" height=\"4\"/>\n";
+        std::fs::write(&svg, text).unwrap();
+        let samples = Samples::new();
+        let sample = samples
+            .render_file(&ffmpeg, &svg, 0.0, Some(100), false)
+            .unwrap();
+        assert_eq!(sample.path.extension().unwrap(), "svg");
+        assert_eq!(std::fs::read_to_string(&sample.path).unwrap(), text);
+        assert_eq!(sample.bytes, Some(text.len() as u64));
+        assert!(sample.path.starts_with(samples.root().unwrap()));
     }
 
     #[test]

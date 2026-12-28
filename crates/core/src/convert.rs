@@ -37,11 +37,14 @@ pub enum OutputFormat {
     Webp,
     Avif,
     Jxl,
+    /// Vector graphics, traced from the picture by CatConvert itself (see
+    /// [`crate::vectorize`]).
+    Svg,
 }
 
 impl OutputFormat {
     /// Every format, in the order the UI lists them.
-    pub const ALL: [Self; 15] = [
+    pub const ALL: [Self; 16] = [
         Self::Mp4,
         Self::Webm,
         Self::Mov,
@@ -57,6 +60,7 @@ impl OutputFormat {
         Self::Webp,
         Self::Avif,
         Self::Jxl,
+        Self::Svg,
     ];
 
     /// File extension without the dot.
@@ -78,6 +82,7 @@ impl OutputFormat {
             Self::Webp => "webp",
             Self::Avif => "avif",
             Self::Jxl => "jxl",
+            Self::Svg => "svg",
         }
     }
 
@@ -89,14 +94,17 @@ impl OutputFormat {
         match self {
             Self::Mp4 | Self::Webm | Self::Mov | Self::Mkv | Self::Gif => MediaKind::Video,
             Self::Mp3 | Self::M4a | Self::Wav | Self::Flac | Self::Ogg => MediaKind::Audio,
-            Self::Png | Self::Jpg | Self::Webp | Self::Avif | Self::Jxl => MediaKind::Image,
+            Self::Png | Self::Jpg | Self::Webp | Self::Avif | Self::Jxl | Self::Svg => {
+                MediaKind::Image
+            }
         }
     }
 
     /// The ffmpeg encoder this format needs. JPEG XL can also be written by
     /// libjxl's `cjxl` instead (see [`crate::Ffmpeg::supports`]). For video
     /// files this is the encoder of their usual codec; see
-    /// [`OutputFormat::video_codecs`] for the others.
+    /// [`OutputFormat::video_codecs`] for the others. SVG is traced by
+    /// CatConvert from the raw pixels ffmpeg hands over as PAM.
     #[must_use]
     pub fn encoder(self) -> &'static str {
         match self {
@@ -113,6 +121,7 @@ impl OutputFormat {
             Self::Webp => "libwebp",
             Self::Avif => "libsvtav1",
             Self::Jxl => "libjxl",
+            Self::Svg => "pam",
         }
     }
 
@@ -437,8 +446,12 @@ pub struct ConvertOptions {
     pub flip: bool,
     /// Keep only part of the picture. Applied after the turn and mirror.
     pub crop: Option<Crop>,
-    /// 0 = smallest file, 100 = best quality.
+    /// 0 = smallest file, 100 = best quality. For SVG: how much detail the
+    /// tracing keeps.
     pub quality: u8,
+    /// Colours of a traced SVG, from 2 to [`crate::MAX_COLORS`]; `None`
+    /// picks as many as the picture needs. Ignored for other formats.
+    pub vector_colors: Option<u8>,
     /// Keep the sound when writing video.
     pub keep_audio: bool,
     /// Codec of the picture in MP4, MOV, MKV and WebM files; `None` is the
@@ -505,6 +518,7 @@ impl Default for ConvertOptions {
             flip: false,
             crop: None,
             quality: 60,
+            vector_colors: None,
             keep_audio: true,
             video_codec: None,
             video_bitrate: None,
@@ -627,6 +641,9 @@ pub enum Tool {
     /// The AI upscaler (see [`crate::Upscaler`]), shown under upstream's
     /// name. The runner adds `-m` with the folder of the installed models.
     Upscale,
+    /// CatConvert itself, tracing a PAM picture into SVG (see
+    /// [`crate::vectorize_file`]). Shown as the CLI command that does the same.
+    Vectorize,
 }
 
 impl Tool {
@@ -639,6 +656,7 @@ impl Tool {
             Self::Djxl => "djxl",
             Self::Scrub => "catconvert scrub",
             Self::Upscale => "realesrgan-ncnn-vulkan",
+            Self::Vectorize => "catconvert vectorize",
         }
     }
 }
@@ -728,6 +746,48 @@ pub fn plan(
     support: impl Into<Support>,
 ) -> Result<Plan> {
     let support = support.into();
+    if options.format != OutputFormat::Svg {
+        return plan_steps(input, options, output, support);
+    }
+    // SVG: every edit as for a picture, into raw pixels that CatConvert
+    // then traces.
+    if output == input.path {
+        return Err(Error::unsupported(
+            "the output would overwrite the original",
+        ));
+    }
+    let colors = options.vector_colors;
+    if colors.is_some_and(|c| !(2..=crate::MAX_COLORS).contains(&c)) {
+        return Err(Error::unsupported(format!(
+            "a traced SVG takes 2 to {} colours",
+            crate::MAX_COLORS
+        )));
+    }
+    let pixels = scratch_path(output, "pixels", "pam");
+    let mut plan = plan_steps(input, options, &pixels, support)?;
+    let vector = crate::VectorOptions {
+        colors,
+        detail: options.quality.min(100),
+    };
+    plan.steps.push(Step {
+        tool: Tool::Vectorize,
+        args: crate::vector::step_args(&pixels, output, vector),
+        duration_secs: None,
+        weight: 0.5,
+    });
+    plan.scratch.push(pixels);
+    plan.output = output.to_path_buf();
+    Ok(plan)
+}
+
+/// [`plan`] for everything but the tracing of SVG, which gets the picture
+/// as PAM from here.
+fn plan_steps(
+    input: &MediaInfo,
+    options: &ConvertOptions,
+    output: &Path,
+    support: Support,
+) -> Result<Plan> {
     let Support { jxl, .. } = support;
     let format = options.format;
     if !format.accepts(input.kind) {
@@ -1633,7 +1693,8 @@ fn ffmpeg_step(
             | OutputFormat::Jpg
             | OutputFormat::Webp
             | OutputFormat::Avif
-            | OutputFormat::Jxl,
+            | OutputFormat::Jxl
+            | OutputFormat::Svg,
             Sink::Output | Sink::Scaled { .. },
         ) => {
             let needs_even = format == OutputFormat::Avif;
@@ -1647,6 +1708,8 @@ fn ffmpeg_step(
             push_video(&mut push, input, &["-frames:v", "1"], &filters);
             match format {
                 OutputFormat::Png => push(&["-c:v", "png"]),
+                // Raw 8-bit RGBA for the tracer (see `plan`).
+                OutputFormat::Svg => push(&["-c:v", "pam", "-pix_fmt", "rgba"]),
                 OutputFormat::Jpg => {
                     push(&["-c:v", "mjpeg", "-q:v", &lerp(q, 20.0, 2.0).to_string()]);
                 }
@@ -4167,6 +4230,79 @@ mod tests {
                     "catconvert scrub /clips/photo.jpg /clips/.photo.jxl.clean.jpg --drop all && "
                 ),
         );
+    }
+
+    #[test]
+    fn svg_is_traced_from_pixels_ffmpeg_edits() {
+        let mut photo = image("logo.png", 400, 300);
+        photo.has_location = true;
+        let svg = ConvertOptions {
+            format: OutputFormat::Svg,
+            rotate: 90,
+            quality: 80,
+            vector_colors: Some(6),
+            ..ConvertOptions::default()
+        };
+        let out = Path::new("/art/logo.svg");
+        let planned = plan(&photo, &svg, out, JxlSupport::default()).expect("plan");
+        assert_eq!(tools(&planned), [Tool::Ffmpeg, Tool::Vectorize]);
+        assert_eq!(planned.output, out);
+        assert_eq!(
+            planned.scratch,
+            [PathBuf::from("/art/.logo.svg.pixels.pam")]
+        );
+        let ffmpeg = planned.steps[0]
+            .args
+            .iter()
+            .map(|a| a.to_string_lossy())
+            .collect::<Vec<_>>()
+            .join(" ");
+        assert!(ffmpeg.contains("transpose=clock"), "{ffmpeg}");
+        assert!(
+            ffmpeg.ends_with(
+                "-c:v pam -pix_fmt rgba -update 1 -an -sn -dn /art/.logo.svg.pixels.pam"
+            ),
+            "{ffmpeg}"
+        );
+        let trace: Vec<_> = planned.steps[1]
+            .args
+            .iter()
+            .map(|a| a.to_string_lossy())
+            .collect();
+        assert_eq!(
+            trace,
+            [
+                "/art/.logo.svg.pixels.pam",
+                "/art/logo.svg",
+                "--colors",
+                "6",
+                "--detail",
+                "80"
+            ]
+        );
+        let line = planned.command_line();
+        assert!(
+            line.contains("\n  catconvert vectorize /art/.logo.svg.pixels.pam /art/logo.svg"),
+            "{line}"
+        );
+        // The shown command can be edited and run.
+        let edited = line.replace("--detail 80", "--detail 30");
+        let custom =
+            crate::custom_plan(&photo, &planned, &edited, JxlSupport::default()).expect("custom");
+        assert_eq!(custom.steps[1].tool, Tool::Vectorize);
+        assert_eq!(custom.steps[1].args.last(), Some(&OsString::from("30")));
+        let broken = line.replace("--detail 80", "--detail 300");
+        assert!(crate::custom_plan(&photo, &planned, &broken, JxlSupport::default()).is_err());
+
+        // Colour counts outside 2..=64 are refused; video stills work too.
+        let bad = ConvertOptions {
+            vector_colors: Some(1),
+            ..svg.clone()
+        };
+        assert!(plan(&photo, &bad, out, JxlSupport::default()).is_err());
+        let still = plan(&video("clip.mp4"), &svg, out, JxlSupport::default()).expect("plan");
+        assert_eq!(tools(&still), [Tool::Ffmpeg, Tool::Vectorize]);
+        assert!(!OutputFormat::Svg.animates(MediaKind::Video));
     }
 
     #[test]

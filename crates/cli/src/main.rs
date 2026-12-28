@@ -65,9 +65,14 @@ enum Command {
         /// Crop to this width:height, keeping the centre (e.g. 1:1, 9:16).
         #[arg(long, value_name = "W:H", value_parser = parse_aspect)]
         crop: Option<[u32; 2]>,
-        /// 0 = smallest file, 100 = best quality.
+        /// 0 = smallest file, 100 = best quality. SVG: how much detail the
+        /// tracing keeps.
         #[arg(long, default_value_t = 60, value_parser = clap::value_parser!(u8).range(0..=100))]
         quality: u8,
+        /// SVG: trace with exactly this many colours (2 to 64) instead of as
+        /// many as the picture needs.
+        #[arg(long, value_parser = clap::value_parser!(u8).range(2..=64))]
+        colors: Option<u8>,
         /// MP4, MOV, MKV and WebM: video codec. Defaults to H.264 (VP9 for
         /// WebM). H.265 (alias hevc; MP4, MOV, MKV) makes smaller files that
         /// play almost everywhere; AV1 (MP4, MKV, WebM) smaller still, but is
@@ -187,6 +192,21 @@ enum Command {
         #[arg(long, value_enum)]
         drop: Strip,
     },
+    /// Trace a PAM picture (as `ffmpeg -c:v pam -pix_fmt rgba` writes it)
+    /// into SVG vector graphics. This is the step `convert --to svg` runs
+    /// after ffmpeg has applied the edits.
+    Vectorize {
+        /// PAM picture to read.
+        input: PathBuf,
+        /// Where to write the SVG; must not exist yet.
+        output: PathBuf,
+        /// `auto`, or exactly this many colours (2 to 64).
+        #[arg(long, default_value = "auto", value_parser = parse_colors)]
+        colors: Colors,
+        /// 0 = simplest shapes, 100 = every detail.
+        #[arg(long, default_value_t = 60, value_parser = clap::value_parser!(u8).range(0..=100))]
+        detail: u8,
+    },
     /// Install, check or remove the optional AI upscaler (Real-ESRGAN) that
     /// `--ai` uses. It is shared with the desktop app.
     Upscaler {
@@ -211,6 +231,24 @@ enum UpscalerAction {
     Check,
     /// Remove the upscaler and its models.
     Remove,
+}
+
+/// How many colours `vectorize` traces with: `None` picks them.
+#[derive(Debug, Clone, Copy)]
+struct Colors(Option<u8>);
+
+/// `auto` or a count from 2 to 64.
+fn parse_colors(text: &str) -> Result<Colors, String> {
+    if text == "auto" {
+        return Ok(Colors(None));
+    }
+    match text.parse::<u8>() {
+        Ok(n) if (2..=catconvert_core::MAX_COLORS).contains(&n) => Ok(Colors(Some(n))),
+        _ => Err(format!(
+            "expected auto or 2 to {}, got `{text}`",
+            catconvert_core::MAX_COLORS
+        )),
+    }
 }
 
 /// Making the picture bigger than the original.
@@ -418,6 +456,8 @@ enum Format {
     Webp,
     Avif,
     Jxl,
+    /// Vector graphics, traced from the picture.
+    Svg,
 }
 
 impl From<Format> for OutputFormat {
@@ -438,6 +478,7 @@ impl From<Format> for OutputFormat {
             Format::Webp => Self::Webp,
             Format::Avif => Self::Avif,
             Format::Jxl => Self::Jxl,
+            Format::Svg => Self::Svg,
         }
     }
 }
@@ -737,6 +778,7 @@ fn main() -> ExitCode {
             flip,
             crop,
             quality,
+            colors,
             codec,
             hardware,
             bitrate,
@@ -770,6 +812,7 @@ fn main() -> ExitCode {
                     area: None,
                 }),
                 quality,
+                vector_colors: colors,
                 keep_audio: !mute,
                 video_codec: codec.map(Into::into),
                 video_bitrate: bitrate,
@@ -854,6 +897,21 @@ fn main() -> ExitCode {
             };
             report(
                 catconvert_core::scrub_file(&input, &output, metadata).map_err(|e| e.to_string()),
+            )
+        }
+        Command::Vectorize {
+            input,
+            output,
+            colors,
+            detail,
+        } => {
+            let options = catconvert_core::VectorOptions {
+                colors: colors.0,
+                detail,
+            };
+            report(
+                catconvert_core::vectorize_file(&input, &output, options)
+                    .map_err(|e| e.to_string()),
             )
         }
         Command::Upscaler { action } => report(upscaler(action)),

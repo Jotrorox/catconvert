@@ -14,6 +14,7 @@ import {
   folderName,
   formatKind,
   fpsChoices,
+  groupsFor,
   initialOptions,
   isAnimatedImage,
   isHuge,
@@ -68,6 +69,16 @@ const clip: MediaInfo = {
 const all = () => true;
 
 describe("formats", () => {
+  it("offers traced SVG for pictures only, without metadata", () => {
+    const offered = (kind: MediaInfo["kind"]) => groupsFor(kind).flatMap((group) => group.formats);
+    expect(offered("image")).toContain("svg");
+    expect(offered("video")).not.toContain("svg");
+    expect(formatKind("svg", "image")).toBe("image");
+    expect(isAnimatedImage("svg", "image")).toBe(false);
+    expect(keepsMetadata("svg", "image")).toBe(false);
+    expect(defaultOptions("svg").vectorColors).toBeNull();
+  });
+
   it("knows when the output carries sound", () => {
     expect(outputHasSound(clip, defaultOptions("mp4"))).toBe(true);
     expect(outputHasSound(clip, defaultOptions("mp3"))).toBe(true);

@@ -73,7 +73,8 @@ export type OutputFormat =
   | "jpg"
   | "webp"
   | "avif"
-  | "jxl";
+  | "jxl"
+  | "svg";
 
 /** How the picture of an MP4, MOV, MKV or WebM file is compressed. */
 export type VideoCodec = "h264" | "h265" | "vp9" | "av1";
@@ -183,8 +184,10 @@ export type ConvertOptions = {
   rotate: Rotation;
   flip: boolean;
   crop: Crop | null;
-  /** 0 = smallest file, 100 = best quality. */
+  /** 0 = smallest file, 100 = best quality. For SVG: how much detail the tracing keeps. */
   quality: number;
+  /** Colours of a traced SVG (2–64); `null` or left out picks as many as the picture needs. */
+  vectorColors?: number | null;
   keepAudio: boolean;
   /** Codec of MP4, MOV, MKV and WebM files; `null` is the format's usual one. Ignored otherwise. */
   videoCodec: VideoCodec | null;

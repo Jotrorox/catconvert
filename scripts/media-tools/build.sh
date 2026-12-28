@@ -55,7 +55,7 @@ NAME_PREFIX="catconvert-"
 # Keep in sync with bundle.macOS.minimumSystemVersion in tauri.conf.json.
 MACOS_MIN="11.0"
 # Encoders catconvert-core asks for (crates/core/src/convert.rs).
-REQUIRED_ENCODERS="libx264 libx265 libvpx-vp9 libopus libmp3lame libwebp libwebp_anim libsvtav1 libjxl libjxl_anim aac flac pcm_s16le gif apng png mjpeg"
+REQUIRED_ENCODERS="libx264 libx265 libvpx-vp9 libopus libmp3lame libwebp libwebp_anim libsvtav1 libjxl libjxl_anim aac flac pcm_s16le gif apng png mjpeg pam"
 # And on macOS, H.265 in hardware (ConvertOptions::hardware).
 REQUIRED_ENCODERS_MACOS="hevc_videotoolbox"
 # Decoders and filters it relies on beyond the usual: HEIC photos are HEVC

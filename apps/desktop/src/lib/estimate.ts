@@ -210,6 +210,10 @@ export function estimateBytes(info: MediaInfo, options: ConvertOptions): number 
   if (repacksJpeg(info, options)) return info.sizeBytes * 0.8;
   if (restoresJpeg(info, options)) return info.sizeBytes / 0.8;
 
+  // A traced SVG's size depends on how many shapes the picture breaks into:
+  // a logo takes a few kilobytes, a photo hundreds. No honest guess.
+  if (options.format === "svg") return null;
+
   if (out === "image") {
     // A picture, or one frame of a video.
     const pixels = outputPixels(info, options);

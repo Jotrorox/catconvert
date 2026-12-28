@@ -57,6 +57,11 @@ export function convertedName(info: MediaInfo, options: ConvertOptions): string 
   const codec = isAnimatedImage(options.format, info.kind) ? null : codecOf(options);
   if (codec && codec !== videoCodecs(options.format)[0]) parts.push(CODEC_LABELS[codec]);
   if (options.format === "png") return parts.join(" ");
+  if (options.format === "svg") {
+    const colors = options.vectorColors ?? null;
+    parts.push(colors === null ? `detail ${options.quality}` : `${colors} colours`);
+    return parts.join(" ");
+  }
   if (isLossless(options) || restoresJpeg(info, options) || repacksJpeg(info, options)) {
     parts.push("lossless");
   } else if (codec && options.videoBitrate) {

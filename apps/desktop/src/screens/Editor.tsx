@@ -74,6 +74,7 @@ import {
   CODEC_LABELS,
   changesPlayback,
   codecOf,
+  DETAIL_STEPS,
   DIRECTIONS,
   describeStreams,
   enlarges,
@@ -110,6 +111,7 @@ import {
   upscaleChoices,
   upscaleLabel,
   upscaleTarget,
+  VECTOR_COLORS,
 } from "../lib/formats";
 import { FALLBACK_FPS, stepFrame } from "../lib/frames";
 import { dirName, targetOf } from "../lib/output";
@@ -636,6 +638,7 @@ const DraftEditor: Component<{ draft: Draft; compact: boolean }> = (props) => {
   const sizes = createMemo(() => sizeChoices(info(), options()));
   const rates = createMemo(() => fpsChoices(info()));
   const isJxl = () => options().format === "jxl";
+  const isSvg = () => options().format === "svg";
   const animatedImage = () => isAnimatedImage(options().format, info().kind);
   const auto = () => autoLimits(options().format, info().kind);
   const autoSize = () => {
@@ -880,6 +883,13 @@ const DraftEditor: Component<{ draft: Draft; compact: boolean }> = (props) => {
     if (exact !== null) items.push({ icon: "sliders", text: formatBitrate(exact * 1000) });
     if (isJxl() && info().kind === "video") items.push({ icon: "sparkle", text: "Animated" });
     if (isJxl() && o.jxl.lossless) items.push({ icon: "sparkle", text: "Lossless" });
+    if (isSvg()) {
+      const colors = o.vectorColors ?? null;
+      items.push({
+        icon: "sparkle",
+        text: colors === null ? "Traced" : `Traced in ${colors} colours`,
+      });
+    }
     if (info().hasLocation && !keepsLocation(info(), o)) {
       items.push({ icon: "pin", text: "No location" });
     }
@@ -1435,6 +1445,8 @@ const DraftEditor: Component<{ draft: Draft; compact: boolean }> = (props) => {
             >
               <QualityField
                 quality={options().quality}
+                title={isSvg() ? "Detail" : undefined}
+                steps={isSvg() ? DETAIL_STEPS : undefined}
                 numbers={qualityNumbers()}
                 describedBy={estimate() ? "size-estimate" : undefined}
                 onChange={(quality) => updateOptions({ quality })}
@@ -1691,6 +1703,35 @@ const DraftEditor: Component<{ draft: Draft; compact: boolean }> = (props) => {
               </Show>
               <span class="item-meta">{metadataHint()}</span>
             </fieldset>
+
+            <Show when={isSvg()}>
+              <p class="lossless-note warning-note" role="status">
+                <Icon name="alert" size={16} />
+                SVG tracing is experimental and may not work well yet, especially for photos. Check
+                the result before relying on it.
+              </p>
+              <fieldset class="field">
+                <legend class="field-label">Colours</legend>
+                <div class="format-chips">
+                  <For each={VECTOR_COLORS}>
+                    {(count) => (
+                      <button
+                        type="button"
+                        class="format-chip"
+                        aria-pressed={(options().vectorColors ?? null) === count}
+                        onClick={() => updateOptions({ vectorColors: count })}
+                      >
+                        {count === null ? "Auto" : count}
+                      </button>
+                    )}
+                  </For>
+                </div>
+                <span class="item-meta">
+                  Traced into shapes that stay sharp at any size. Auto uses as many colours as the
+                  picture needs.
+                </span>
+              </fieldset>
+            </Show>
 
             <Show when={isJxl()}>
               <div class="jxl-settings">

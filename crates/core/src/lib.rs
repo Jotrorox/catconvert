@@ -44,6 +44,7 @@ mod sample;
 mod scrub;
 mod sequence;
 mod upscale;
+pub(crate) mod vector;
 
 pub use convert::{
     AudioRate, ConvertOptions, Crop, CropArea, Direction, HARDWARE_QUALITY_RANGE,
@@ -79,4 +80,7 @@ pub use upscale::{
     install_files as install_upscaler, licenses as upscaler_licenses,
     matches_checksum as upscaler_matches_checksum, status as upscaler_status,
     uninstall as uninstall_upscaler, unpinned_download as unpinned_upscaler_download,
+};
+pub use vector::{
+    MAX_COLORS, MAX_PIXELS as MAX_TRACE_PIXELS, VectorOptions, vectorize, vectorize_file,
 };

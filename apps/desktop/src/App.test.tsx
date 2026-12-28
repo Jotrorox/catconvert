@@ -436,6 +436,7 @@ describe("CatConvert", () => {
         flip: false,
         crop: null,
         quality: 60,
+        vectorColors: null,
         keepAudio: false,
         videoCodec: null,
         videoBitrate: null,

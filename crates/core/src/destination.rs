@@ -81,7 +81,7 @@ fn kind_folder(format: OutputFormat) -> &'static str {
     match format {
         F::Mp4 | F::Webm | F::Mov | F::Mkv => "Videos",
         F::Mp3 | F::M4a | F::Wav | F::Flac | F::Ogg => "Audio",
-        F::Gif | F::Png | F::Jpg | F::Webp | F::Avif | F::Jxl => "Pictures",
+        F::Gif | F::Png | F::Jpg | F::Webp | F::Avif | F::Jxl | F::Svg => "Pictures",
     }
 }
 

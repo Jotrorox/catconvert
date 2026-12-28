@@ -171,6 +171,8 @@ describe("estimateBytes", () => {
     expect(estimateBytes({ ...clip, durationSecs: null }, opts("mp4"))).toBeNull();
     expect(estimateBytes({ ...photo, width: null, height: null }, opts("png"))).toBeNull();
     expect(estimateBytes({ ...clip, audioCodec: null }, opts("mp3"))).toBeNull();
+    // A traced SVG's size depends on the shapes, not the pixels.
+    expect(estimateBytes(photo, opts("svg"))).toBeNull();
   });
 });
 

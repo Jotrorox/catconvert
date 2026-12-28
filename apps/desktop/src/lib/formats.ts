@@ -43,7 +43,7 @@ export const FORMAT_GROUPS: readonly FormatGroup[] = [
     kind: "image",
     label: "Picture",
     tone: "lavender",
-    formats: ["png", "jpg", "webp", "avif", "jxl"],
+    formats: ["png", "jpg", "webp", "avif", "jxl", "svg"],
   },
 ];
 
@@ -300,6 +300,7 @@ export function defaultOptions(format: OutputFormat): ConvertOptions {
     flip: false,
     crop: null,
     quality: 60,
+    vectorColors: null,
     keepAudio: true,
     videoCodec: null,
     videoBitrate: null,
@@ -392,6 +393,12 @@ export function metadataFrom(stored: {
 }
 
 export const QUALITY_STEPS = ["Tiny file", "Balanced", "Crisp"] as const;
+
+/** What the quality slider means for a traced SVG. */
+export const DETAIL_STEPS = ["Simple", "Balanced", "Every detail"] as const;
+
+/** Colour counts offered for a traced SVG; `null` picks them from the picture. */
+export const VECTOR_COLORS: readonly (number | null)[] = [null, 2, 4, 8, 16, 32];
 
 /** Lowest and highest exact video bitrate in kbit/s, as `VIDEO_KBPS` in convert.rs. */
 export const MIN_VIDEO_KBPS = 100;

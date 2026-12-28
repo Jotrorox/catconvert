@@ -63,6 +63,8 @@ describe("labels", () => {
   it("names the converted half by format, codec and quality", () => {
     expect(convertedName(PHOTO, options({ format: "webp", quality: 73 }))).toBe("WEBP q73");
     expect(convertedName(PHOTO, options({ format: "png" }))).toBe("PNG");
+    expect(convertedName(PHOTO, options({ format: "svg", quality: 80 }))).toBe("SVG detail 80");
+    expect(convertedName(PHOTO, options({ format: "svg", vectorColors: 8 }))).toBe("SVG 8 colours");
     expect(
       convertedName(
         PHOTO,

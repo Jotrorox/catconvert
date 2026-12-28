@@ -775,6 +775,8 @@ impl Ffmpeg {
                 }),
                 Tool::Scrub if cancel.load(Ordering::Relaxed) => Ok(false),
                 Tool::Scrub => scrub::run_step(&step.args).map(|()| true),
+                Tool::Vectorize if cancel.load(Ordering::Relaxed) => Ok(false),
+                Tool::Vectorize => crate::vector::run_step(&step.args).map(|()| true),
                 Tool::Upscale => self.run_upscaler(step, cancel, |f| {
                     on_progress(RunProgress {
                         fraction: Some(base + f * share),
@@ -817,6 +819,7 @@ impl Ffmpeg {
             Tool::Cjxl => self.jxl.cjxl.as_deref(),
             Tool::Djxl => self.jxl.djxl.as_deref(),
             Tool::Scrub => return Err(Error::unsupported("metadata cleaning runs in-process")),
+            Tool::Vectorize => return Err(Error::unsupported("tracing runs in-process")),
             Tool::Upscale => return Err(Error::unsupported(upscale::NOT_INSTALLED)),
         };
         path.ok_or_else(|| {
