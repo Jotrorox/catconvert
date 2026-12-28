@@ -14,3 +14,7 @@ run = "./gradlew :androidApp:assembleDebug"
 [tasks.build-ios]
 description = "Build the iOS app for the simulator (macOS with Xcode)"
 run = "xcodebuild -project iosApp/iosApp.xcodeproj -scheme iosApp -configuration Debug -sdk iphonesimulator -derivedDataPath iosApp/build build"
+
+[tasks.test-ios]
+description = "Run the shared and iOS tests in the simulator (macOS with Xcode)"
+run = "./gradlew :shared:iosSimulatorArm64Test"

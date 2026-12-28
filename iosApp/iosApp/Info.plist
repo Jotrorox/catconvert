@@ -5,5 +5,12 @@
 <dict>
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
+	<key>CFBundleLocalizations</key>
+	<array>
+		<string>en</string>
+		<string>de</string>
+	</array>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>CatConvert saves converted images to your photo library.</string>
 </dict>
 </plist>
