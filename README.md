@@ -6,10 +6,11 @@ An offline photo converter for your phone. Nothing leaves your device.
 
 This branch is the CatConvert app for Android and iOS, built with Kotlin and
 [Compose Multiplatform](https://kotlinlang.org/compose-multiplatform/). It
-converts, resizes, crops and rotates photos, one or many at a time. Photos can
-be picked in the app or shared to it from another one, and the results saved or
-shared. Keeping the original metadata leaves out the location unless you ask for
-it. The desktop app, which also converts video and audio, lives on
+converts, resizes, crops (freely or to 1:1, 9:16 or 16:9), rotates and mirrors
+photos, one or many at a time. Photos can be picked in the app or shared to it
+from another one, and the results saved or shared. Keeping the original metadata
+leaves out the location unless you ask for it. The desktop app, which also
+converts video and audio, lives on
 [`main`](https://github.com/Jotrorox/catconvert/tree/main).
 
 It writes the same formats on every device. Where the system has no encoder for

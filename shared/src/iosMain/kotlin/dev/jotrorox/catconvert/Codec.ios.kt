@@ -226,7 +226,7 @@ private fun encodeAnimation(
     }
 }
 
-/** Turns, crops and scales an image of size [original]. */
+/** Turns, mirrors, crops and scales an image of size [original]. */
 private inline fun <T> CGImageRef.convert(
     settings: ConvertSettings,
     original: IntSize,
@@ -375,6 +375,8 @@ private inline fun <T> CGImageRef.withEdit(
             // Exact matrices: rotating by an angle would blur the pixels a little.
             val right = width.toDouble()
             val top = height.toDouble()
+            // The last matrix added is the first one applied, so mirroring happens after turning.
+            if (edit.mirrored) CGContextConcatCTM(context, CGAffineTransformMake(-1.0, 0.0, 0.0, 1.0, right, 0.0))
             when (edit.turns) {
                 1 -> CGContextConcatCTM(context, CGAffineTransformMake(0.0, -1.0, 1.0, 0.0, 0.0, top))
                 2 -> CGContextConcatCTM(context, CGAffineTransformMake(-1.0, 0.0, 0.0, -1.0, right, top))

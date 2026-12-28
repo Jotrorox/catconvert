@@ -146,7 +146,7 @@ private fun encodeAnimation(source: SourceImage, settings: ConvertSettings, chec
         }
     }
 
-/** Turns, crops and scales the bitmap. */
+/** Turns, mirrors, crops and scales the bitmap. */
 private fun Bitmap.convert(settings: ConvertSettings, checkCancelled: () -> Unit): Bitmap {
     val edited = edited(settings.edit)
     if (edited.width == settings.width && edited.height == settings.height) return edited
@@ -269,7 +269,10 @@ private fun decode(bytes: ByteArray, sample: Int = 1): Bitmap {
 private fun Bitmap.edited(edit: Edit): Bitmap {
     if (edit == Edit()) return this
     val rect = edit.sourceRect(width, height)
-    val matrix = Matrix().apply { postRotate(edit.turns * 90f) }
+    val matrix = Matrix().apply {
+        postRotate(edit.turns * 90f)
+        if (edit.mirrored) postScale(-1f, 1f)
+    }
     return Bitmap.createBitmap(this, rect.left, rect.top, rect.width, rect.height, matrix, false)
 }
 

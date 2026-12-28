@@ -136,7 +136,7 @@ class CodecTest {
     }
 
     @Test
-    fun turnsAndCropsExactly() {
+    fun turnsMirrorsAndCropsExactly() {
         // Four coloured quarters: red, green / blue, white.
         val quarters = openImage(
             Surface.makeRasterN32Premul(40, 20).run {
@@ -150,11 +150,11 @@ class CodecTest {
         )
         // The quarters clockwise from the top left, after 0 to 3 clockwise turns.
         val clockwise = listOf(Color.RED, Color.GREEN, Color.WHITE, Color.BLUE)
-        for (turns in 0..3) {
+        for ((turns, mirrored) in (0..3).flatMap { listOf(it to false, it to true) }) {
             val (width, height) = Edit(turns).size(40, 20)
             // One pixel less on each side.
             val crop = IntRect(1, 1, width - 1, height - 1)
-            val edit = Edit(turns, crop)
+            val edit = Edit(turns, crop, mirrored)
             val png = ConvertSettings(ImageFormat.PNG, width = crop.width, height = crop.height, edit = edit)
             val result = openImage(encodeImage(quarters, png))
             assertEquals(crop.size, IntSize(result.width, result.height))
@@ -167,8 +167,9 @@ class CodecTest {
                 result.pixel(middleX, middleY),
                 result.pixel(middleX - 1, middleY),
             )
-            val expected = List(4) { clockwise[(it - turns + 4) % 4] }
-            assertEquals(expected, pixels, "$turns turns")
+            val turned = List(4) { clockwise[(it - turns + 4) % 4] }
+            val expected = if (mirrored) listOf(turned[1], turned[0], turned[3], turned[2]) else turned
+            assertEquals(expected, pixels, "$turns turns, mirrored: $mirrored")
             val preview = decodePreview(quarters.bytes, edit)
             assertEquals(crop.size, IntSize(preview.width, preview.height))
             assertEquals(expected[0], IntArray(1).also { preview.readPixels(it, middleX - 1, middleY - 1, 1, 1) }[0])

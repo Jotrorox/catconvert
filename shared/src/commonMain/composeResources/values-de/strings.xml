@@ -60,6 +60,8 @@
     <string name="opening">%1$d von %2$d wird geöffnet</string>
     <string name="crop">Zuschneiden und drehen</string>
     <string name="rotate">Drehen</string>
+    <string name="mirror">Spiegeln</string>
+    <string name="crop_free">Frei</string>
     <string name="reset">Zurücksetzen</string>
     <string name="cancel">Abbrechen</string>
     <string name="apply">Anwenden</string>

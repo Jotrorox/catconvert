@@ -7,6 +7,7 @@ import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -45,6 +47,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -56,14 +59,16 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.roundToIntRect
 import androidx.compose.ui.unit.toRect
 import androidx.compose.ui.unit.toSize
 import dev.jotrorox.catconvert.resources.Res
 import dev.jotrorox.catconvert.resources.apply
 import dev.jotrorox.catconvert.resources.cancel
 import dev.jotrorox.catconvert.resources.crop_frame
+import dev.jotrorox.catconvert.resources.crop_free
+import dev.jotrorox.catconvert.resources.ic_mirror
 import dev.jotrorox.catconvert.resources.ic_rotate
+import dev.jotrorox.catconvert.resources.mirror
 import dev.jotrorox.catconvert.resources.pixel_size
 import dev.jotrorox.catconvert.resources.reset
 import dev.jotrorox.catconvert.resources.rotate
@@ -76,17 +81,19 @@ private val RectSaver = listSaver<Rect, Float>(
     restore = { (left, top, right, bottom) -> Rect(left, top, right, bottom) },
 )
 
-/** Turns the photo and drags a frame around the part to keep. Doesn't scroll, so drags only move the frame. */
+/** Turns and mirrors the photo and drags a frame around the part to keep. Doesn't scroll, so drags only move the frame. */
 @Composable
 fun CropScreen(model: ConverterViewModel) {
     val photo = model.photo ?: return
     var turns by rememberSaveable { mutableIntStateOf(photo.edit.turns) }
+    var mirrored by rememberSaveable { mutableStateOf(photo.edit.mirrored) }
     val size = Edit(turns).turnedSize(photo.width, photo.height)
-    // In pixels of the turned photo.
+    // In pixels of the turned and mirrored photo.
     var frame by rememberSaveable(stateSaver = RectSaver) {
         mutableStateOf(photo.edit.crop?.toRect() ?: size.toSize().toRect())
     }
-    val crop = frame.roundToIntRect()
+    var shape by rememberSaveable { mutableStateOf(CropShape.of(photo.edit.crop)) }
+    val crop = frame.toPixels(size, shape.ratio)
 
     Column(
         modifier = Modifier.fillMaxSize().padding(vertical = 16.dp),
@@ -96,7 +103,7 @@ fun CropScreen(model: ConverterViewModel) {
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
             when (val image = model.cropImage) {
                 null -> CircularProgressIndicator()
-                else -> CropFrame(image, turns, size.toSize(), frame, onChange = { frame = it })
+                else -> CropFrame(image, turns, mirrored, size.toSize(), frame, shape.ratio, onChange = { frame = it })
             }
         }
         Text(
@@ -104,11 +111,30 @@ fun CropScreen(model: ConverterViewModel) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             style = MaterialTheme.typography.bodyMedium,
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
+            for (option in CropShape.entries) {
+                FilterChip(
+                    selected = option == shape,
+                    onClick = {
+                        shape = option
+                        if (option != CropShape.FREE) frame = option.largestIn(size.toSize())
+                    },
+                    label = {
+                        Text(
+                            if (option == CropShape.FREE) stringResource(Res.string.crop_free)
+                            else "${option.width}:${option.height}",
+                        )
+                    },
+                )
+            }
+        }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally)) {
             TextButton(
                 onClick = {
                     frame = frame.turned(size.height.toFloat())
-                    turns = (turns + 1) % 4
+                    shape = shape.turned()
+                    // Mirroring comes after turning, which makes a turn go the other way.
+                    turns = (turns + if (mirrored) 3 else 1) % 4
                 },
             ) {
                 Icon(painterResource(Res.drawable.ic_rotate), null, Modifier.size(20.dp))
@@ -116,10 +142,21 @@ fun CropScreen(model: ConverterViewModel) {
             }
             TextButton(
                 onClick = {
+                    frame = frame.mirrored(size.width.toFloat())
+                    mirrored = !mirrored
+                },
+            ) {
+                Icon(painterResource(Res.drawable.ic_mirror), null, Modifier.size(20.dp))
+                Text(stringResource(Res.string.mirror), Modifier.padding(start = 8.dp))
+            }
+            TextButton(
+                onClick = {
                     turns = 0
+                    mirrored = false
+                    shape = CropShape.FREE
                     frame = Rect(0f, 0f, photo.width.toFloat(), photo.height.toFloat())
                 },
-                enabled = turns != 0 || crop.size != size,
+                enabled = turns != 0 || mirrored || shape != CropShape.FREE || crop.size != size,
             ) { Text(stringResource(Res.string.reset)) }
         }
         Row(
@@ -127,14 +164,14 @@ fun CropScreen(model: ConverterViewModel) {
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             val modifier = Modifier.weight(1f).heightIn(min = 56.dp)
-            val shape = RoundedCornerShape(16.dp)
-            OutlinedButton(onClick = model::cancelCrop, modifier = modifier, shape = shape) {
+            val buttonShape = RoundedCornerShape(16.dp)
+            OutlinedButton(onClick = model::cancelCrop, modifier = modifier, shape = buttonShape) {
                 Text(stringResource(Res.string.cancel))
             }
             Button(
-                onClick = { model.applyEdit(Edit(turns, crop.takeIf { it.size != size })) },
+                onClick = { model.applyEdit(Edit(turns, crop.takeIf { it.size != size }, mirrored)) },
                 modifier = modifier,
-                shape = shape,
+                shape = buttonShape,
             ) { Text(stringResource(Res.string.apply)) }
         }
     }
@@ -150,7 +187,15 @@ private class Placement(photo: Size, area: Size, margin: Float) {
 }
 
 @Composable
-private fun CropFrame(image: ImageBitmap, turns: Int, photo: Size, frame: Rect, onChange: (Rect) -> Unit) {
+private fun CropFrame(
+    image: ImageBitmap,
+    turns: Int,
+    mirrored: Boolean,
+    photo: Size,
+    frame: Rect,
+    ratio: Float?,
+    onChange: (Rect) -> Unit,
+) {
     var area by remember { mutableStateOf(IntSize.Zero) }
     // Room to grab the frame from outside, away from the screen edges, where a drag would mean "back".
     val margin = with(LocalDensity.current) { 32.dp.toPx() }
@@ -158,6 +203,7 @@ private fun CropFrame(image: ImageBitmap, turns: Int, photo: Size, frame: Rect, 
     val currentPlacement by rememberUpdatedState(placement)
     val currentPhoto by rememberUpdatedState(photo)
     val currentFrame by rememberUpdatedState(frame)
+    val currentRatio by rememberUpdatedState(ratio)
     val currentOnChange by rememberUpdatedState(onChange)
     val description = stringResource(Res.string.crop_frame)
     val pixels = stringResource(Res.string.pixel_size, frame.width.toInt(), frame.height.toInt())
@@ -180,7 +226,8 @@ private fun CropFrame(image: ImageBitmap, turns: Int, photo: Size, frame: Rect, 
                     down.consume()
                     drag(down.id) { change ->
                         val by = (change.position - down.position) / scale
-                        currentOnChange(start.dragged(grip, by, currentPhoto, minSize = 48.dp.toPx() / scale))
+                        val minSize = 48.dp.toPx() / scale
+                        currentOnChange(start.dragged(grip, by, currentPhoto, minSize, currentRatio))
                         change.consume()
                     }
                 }
@@ -188,7 +235,9 @@ private fun CropFrame(image: ImageBitmap, turns: Int, photo: Size, frame: Rect, 
     ) {
         if (area == IntSize.Zero) return@Canvas
         val photoOnScreen = placement.toScreen(photo.toRect())
-        drawTurned(image, turns, photoOnScreen)
+        scale(scaleX = if (mirrored) -1f else 1f, scaleY = 1f, pivot = photoOnScreen.center) {
+            drawTurned(image, turns, photoOnScreen)
+        }
         val frameOnScreen = placement.toScreen(frame)
         clipRect(
             left = frameOnScreen.left,

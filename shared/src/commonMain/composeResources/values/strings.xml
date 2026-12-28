@@ -60,6 +60,8 @@
     <string name="opening">Opening %1$d of %2$d</string>
     <string name="crop">Crop and rotate</string>
     <string name="rotate">Rotate</string>
+    <string name="mirror">Mirror</string>
+    <string name="crop_free">Free</string>
     <string name="reset">Reset</string>
     <string name="cancel">Cancel</string>
     <string name="apply">Apply</string>

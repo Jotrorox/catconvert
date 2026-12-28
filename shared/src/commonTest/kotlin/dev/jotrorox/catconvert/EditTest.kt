@@ -22,6 +22,42 @@ class EditTest {
     }
 
     @Test
+    fun findsThePartToKeepOfAMirroredImage() {
+        val crop = IntRect(0, 0, 10, 20)
+        assertEquals(IntRect(290, 0, 300, 20), Edit(0, crop, mirrored = true).sourceRect(300, 200))
+        assertEquals(IntRect(0, 0, 20, 10), Edit(1, crop, mirrored = true).sourceRect(300, 200))
+        assertEquals(Rect(240f, 20f, 290f, 100f), Rect(10f, 20f, 60f, 100f).mirrored(300f))
+    }
+
+    @Test
+    fun shapesStartAsLargeAsPossibleAndAreRecognized() {
+        val image = IntSize(1921, 1080)
+        for (shape in CropShape.entries.drop(1)) {
+            val crop = shape.largestIn(Size(1921f, 1080f)).toPixels(image, shape.ratio)
+            assertEquals(shape, CropShape.of(crop))
+        }
+        assertEquals(CropShape.FREE, CropShape.of(null))
+        assertEquals(CropShape.FREE, CropShape.of(IntRect(0, 0, 100, 130)))
+        assertEquals(CropShape.FREE, CropShape.of(IntRect(0, 0, 1900, 1080))) // As high as the image.
+        // Rounding each side on its own would give 10 x 11.
+        assertEquals(IntSize(10, 10), Rect(0.6f, 0.4f, 10.9f, 10.7f).toPixels(image, 1f).size)
+    }
+
+    @Test
+    fun draggingKeepsAFixedShape() {
+        val bounds = Size(300f, 200f)
+        val frame = Rect(50f, 50f, 150f, 150f)
+        fun drag(x: Int, y: Int, by: Offset) = frame.dragged(Grip(x, y), by, bounds, 20f, ratio = 1f)
+        assertEquals(Rect(50f, 50f, 180f, 180f), drag(1, 1, Offset(30f, 10f)))
+        assertEquals(Rect(50f, 50f, 200f, 200f), drag(1, 1, Offset(900f, 900f)))
+        assertEquals(Rect(130f, 130f, 150f, 150f), drag(-1, -1, Offset(900f, 900f)))
+        assertEquals(Rect(50f, 40f, 170f, 160f), drag(1, 0, Offset(20f, 0f)))
+        // Next to an edge, the frame moves away from it to grow.
+        assertEquals(Rect(50f, 0f, 250f, 200f), drag(1, 0, Offset(900f, 0f)))
+        assertEquals(Rect(200f, 100f, 300f, 200f), drag(0, 0, Offset(900f, 900f)))
+    }
+
+    @Test
     fun scaledCropsStayInsideTheImage() {
         val edit = Edit(1, IntRect(199, 299, 200, 300))
         assertEquals(IntRect(19, 29, 20, 30), edit.scaled(IntSize(300, 200), IntSize(30, 20)).crop)
