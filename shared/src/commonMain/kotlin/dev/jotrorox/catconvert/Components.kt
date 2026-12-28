@@ -2,6 +2,7 @@ package dev.jotrorox.catconvert
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -53,13 +54,13 @@ private val FieldShape = RoundedCornerShape(10.dp)
 
 /** A scrolling page, kept to phone width on tablets. Tapping beside a field closes the keyboard. */
 @Composable
-fun Page(content: @Composable ColumnScope.() -> Unit) {
+fun Page(scrollState: ScrollState = rememberScrollState(), content: @Composable ColumnScope.() -> Unit) {
     val focus = LocalFocusManager.current
     Box(
         modifier = Modifier
             .fillMaxSize()
             .pointerInput(Unit) { detectTapGestures { focus.clearFocus() } }
-            .verticalScroll(rememberScrollState()),
+            .verticalScroll(scrollState),
         contentAlignment = Alignment.TopCenter,
     ) {
         Column(
@@ -202,12 +203,14 @@ fun InputField(
     suffix: String? = null,
     keyboardType: KeyboardType = KeyboardType.Text,
     isError: Boolean = false,
+    readOnly: Boolean = false,
 ) {
     val colors = MaterialTheme.colorScheme
     BasicTextField(
         value = value,
         onValueChange = onValueChange,
         modifier = modifier.semantics { contentDescription = label },
+        readOnly = readOnly,
         singleLine = true,
         textStyle = MaterialTheme.typography.titleSmall.copy(color = colors.onSurface),
         cursorBrush = SolidColor(colors.primary),

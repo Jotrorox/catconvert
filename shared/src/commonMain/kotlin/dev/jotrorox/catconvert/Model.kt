@@ -1,6 +1,7 @@
 package dev.jotrorox.catconvert
 
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.unit.IntSize
 
 enum class ImageFormat(
     val label: String,
@@ -32,18 +33,50 @@ enum class SaveTarget { LIBRARY, CUSTOM }
 
 enum class SaveResult { SAVED, CANCELLED, FAILED }
 
-class PickedFile(val name: String, val bytes: ByteArray)
+/** A photo from the system picker or another app. */
+fun interface IncomingImage {
+    /** Copies the photo to the file [path] and returns its name. Throws when it can't be read. */
+    suspend fun copyTo(path: String): String
+}
 
-/** An opened image. Its size and preview already have the Exif rotation applied. */
+/** An image in memory. Its size already has the Exif rotation applied. */
 class SourceImage(
-    val name: String,
     val bytes: ByteArray,
     val width: Int,
     val height: Int,
-    val preview: ImageBitmap,
+    /** Whether the metadata says where the photo was taken. */
+    val hasLocation: Boolean,
 )
 
-class ConvertedImage(val bytes: ByteArray, val format: ImageFormat, val preview: ImageBitmap)
+/** An opened photo. The image itself stays in the file [path], so many can be open at once. */
+data class Photo(
+    val id: Int,
+    val name: String,
+    val path: String,
+    val fileSize: Int,
+    val width: Int,
+    val height: Int,
+    val hasLocation: Boolean,
+    val thumbnail: ImageBitmap,
+    /** The name to save it under, without the extension. */
+    val outputName: String,
+    val edit: Edit = Edit(),
+) {
+    /** The size after turning and cropping. */
+    val editedSize: IntSize get() = edit.size(width, height)
+}
+
+class ConvertedImage(val bytes: ByteArray, val preview: ImageBitmap)
+
+/** A converted photo in the file [path], ready to be saved or shared as [name]. */
+class OutputFile(
+    val photoId: Int,
+    val name: String,
+    val sourceName: String,
+    val path: String,
+    val size: Int,
+    val format: ImageFormat,
+)
 
 data class ConvertSettings(
     val format: ImageFormat,
@@ -57,16 +90,17 @@ data class ConvertSettings(
     /** Lets width and height change independently, which distorts the image. */
     val stretch: Boolean = false,
     val keepMetadata: Boolean = false,
+    /** Also keeps where the photo was taken. Only counts together with [keepMetadata]. */
+    val keepLocation: Boolean = false,
     val metadata: Map<MetadataTag, String> = emptyMap(),
+    val edit: Edit = Edit(),
 ) {
     val quality: Int get() = 100 - compression
 }
 
-data class HistoryEntry(val id: Int, val name: String, val sourceName: String, val date: String, val size: String)
-
 private const val MAX_PIXELS = 64_000_000L
 
-/** Whether the target size can be converted. The original size always can. */
-fun ConvertSettings.hasValidSize(source: SourceImage): Boolean =
-    (width == source.width && height == source.height) ||
+/** Whether the target size can be converted. The size of [photo] itself always can. */
+fun ConvertSettings.hasValidSize(photo: Photo): Boolean =
+    IntSize(width, height) == photo.editedSize ||
         (width > 0 && height > 0 && width.toLong() * height <= MAX_PIXELS)

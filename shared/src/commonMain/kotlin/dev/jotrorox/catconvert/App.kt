@@ -26,7 +26,10 @@ import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
 import dev.jotrorox.catconvert.resources.Res
+import dev.jotrorox.catconvert.resources.error_convert
+import dev.jotrorox.catconvert.resources.error_convert_some
 import dev.jotrorox.catconvert.resources.error_open
+import dev.jotrorox.catconvert.resources.error_open_some
 import dev.jotrorox.catconvert.resources.error_save
 import dev.jotrorox.catconvert.resources.ic_history
 import dev.jotrorox.catconvert.resources.ic_home
@@ -40,7 +43,12 @@ import org.jetbrains.compose.resources.stringResource
 
 @Composable
 @Preview
-fun App(model: ConverterViewModel = viewModel { ConverterViewModel() }) {
+fun App(inbox: Inbox = remember { Inbox() }) {
+    val storage = rememberStorage()
+    val model = viewModel { ConverterViewModel(storage) }
+    LaunchedEffect(inbox) { for (images in inbox.images) model.open(images) }
+    SendExports(model)
+
     val dark = model.darkMode ?: isSystemInDarkTheme()
     SystemTheme(model.darkMode)
     CatConvertTheme(dark) {
@@ -48,6 +56,9 @@ fun App(model: ConverterViewModel = viewModel { ConverterViewModel() }) {
         LaunchedEffect(model.message) {
             val text = when (model.message ?: return@LaunchedEffect) {
                 Message.OPEN_FAILED -> Res.string.error_open
+                Message.SOME_OPEN_FAILED -> Res.string.error_open_some
+                Message.CONVERT_FAILED -> Res.string.error_convert
+                Message.SOME_CONVERT_FAILED -> Res.string.error_convert_some
                 Message.SAVE_FAILED -> Res.string.error_save
             }
             snackbars.showSnackbar(getString(text))
@@ -56,8 +67,8 @@ fun App(model: ConverterViewModel = viewModel { ConverterViewModel() }) {
 
         NavigationBackHandler(
             state = rememberNavigationEventState(NavigationEventInfo.None),
-            isBackEnabled = model.tab != Tab.HOME || model.source != null,
-            onBackCompleted = { if (model.tab != Tab.HOME) model.tab = Tab.HOME else model.close() },
+            isBackEnabled = model.canGoBack,
+            onBackCompleted = model::goBack,
         )
 
         Scaffold(
@@ -73,11 +84,32 @@ fun App(model: ConverterViewModel = viewModel { ConverterViewModel() }) {
                     .imePadding(),
             ) {
                 when (model.tab) {
-                    Tab.SETTINGS -> SettingsScreen(model, dark)
-                    Tab.HOME -> if (model.source == null) HomeScreen(model, dark) else ConverterScreen(model)
+                    Tab.SETTINGS -> SettingsScreen(model)
+                    Tab.HOME -> when {
+                        model.photos.isEmpty() -> HomeScreen(model, dark)
+                        model.isCropping -> CropScreen(model)
+                        else -> ConverterScreen(model)
+                    }
                     Tab.HISTORY -> HistoryScreen(model)
                 }
             }
+        }
+    }
+}
+
+/** Hands converted files to the system. It outlives the converter screen, which may close before they are saved. */
+@Composable
+private fun SendExports(model: ConverterViewModel) {
+    val export = model.export
+    val save = rememberImageSaver(export?.files.orEmpty(), model::onSaved)
+    val share = rememberImageSharer()
+    LaunchedEffect(export) {
+        if (export == null || !model.claim(export)) return@LaunchedEffect
+        if (export.target == null) {
+            share(export.files)
+            model.onShared()
+        } else {
+            save(export.target)
         }
     }
 }
@@ -95,8 +127,7 @@ private fun BottomBar(model: ConverterViewModel) {
                 selected = model.tab == tab,
                 onClick = {
                     // A second tap on Home leaves the open image.
-                    if (tab == Tab.HOME && model.tab == Tab.HOME) model.close()
-                    model.tab = tab
+                    if (tab == Tab.HOME && model.tab == Tab.HOME) model.goBack() else model.tab = tab
                 },
                 icon = { Icon(painterResource(icon), stringResource(label), Modifier.size(28.dp)) },
             )

@@ -8,6 +8,7 @@ import android.graphics.Matrix
 import android.os.Build
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.unit.IntSize
 import androidx.exifinterface.media.ExifInterface
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
@@ -22,27 +23,23 @@ actual val losslessFormats: Set<ImageFormat> =
 
 actual val encoderName: String = "Android"
 
-actual fun openImage(file: PickedFile): SourceImage {
-    val size = readSize(file.bytes)
-    val rotated = readExif(file.bytes).rotationDegrees % 180 != 0
-    return SourceImage(
-        name = file.name,
-        bytes = file.bytes,
-        width = if (rotated) size.outHeight else size.outWidth,
-        height = if (rotated) size.outWidth else size.outHeight,
-        preview = decodePreview(file.bytes),
-    )
+actual fun openImage(bytes: ByteArray): SourceImage {
+    val exif = readExif(bytes)
+    val size = readUprightSize(bytes, exif)
+    return SourceImage(bytes, size.width, size.height, hasLocation = exif.latLong != null)
 }
 
-actual fun decodePreview(bytes: ByteArray): ImageBitmap {
-    val size = readSize(bytes)
+actual fun decodePreview(bytes: ByteArray, edit: Edit, maxSize: Int): ImageBitmap {
+    val size = readUprightSize(bytes, readExif(bytes))
+    val editedSize = edit.size(size.width, size.height)
     var sample = 1
-    while (maxOf(size.outWidth, size.outHeight) / sample > PREVIEW_SIZE) sample *= 2
-    return decode(bytes, sample).asImageBitmap()
+    while (maxOf(editedSize.width, editedSize.height) / sample > maxSize) sample *= 2
+    val bitmap = decode(bytes, sample)
+    return bitmap.edited(edit.scaled(size, IntSize(bitmap.width, bitmap.height))).asImageBitmap()
 }
 
 actual fun encodeImage(source: SourceImage, settings: ConvertSettings, checkCancelled: () -> Unit): ByteArray {
-    var bitmap = decode(source.bytes)
+    var bitmap = decode(source.bytes).edited(settings.edit)
     checkCancelled()
     if (bitmap.width != settings.width || bitmap.height != settings.height) {
         bitmap = scale(bitmap, settings, checkCancelled)
@@ -78,11 +75,16 @@ private fun ConvertSettings.compressFormat(lossless: Boolean): Bitmap.CompressFo
     ImageFormat.AVIF, ImageFormat.HEIC -> throw IOException("$format isn't supported")
 }
 
-private fun readSize(bytes: ByteArray): BitmapFactory.Options {
+/** Width and height after applying the Exif rotation. */
+private fun readUprightSize(bytes: ByteArray, exif: ExifInterface): IntSize {
     val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
     if (options.outWidth <= 0 || options.outHeight <= 0) throw IOException("Not an image")
-    return options
+    return if (exif.rotationDegrees % 180 == 0) {
+        IntSize(options.outWidth, options.outHeight)
+    } else {
+        IntSize(options.outHeight, options.outWidth)
+    }
 }
 
 /** Reads the bitmap, shrunk by [sample], and applies the Exif rotation. */
@@ -96,6 +98,13 @@ private fun decode(bytes: ByteArray, sample: Int = 1): Bitmap {
         postRotate(exif.rotationDegrees.toFloat())
     }
     return Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, false)
+}
+
+private fun Bitmap.edited(edit: Edit): Bitmap {
+    if (edit == Edit()) return this
+    val rect = edit.sourceRect(width, height)
+    val matrix = Matrix().apply { postRotate(edit.turns * 90f) }
+    return Bitmap.createBitmap(this, rect.left, rect.top, rect.width, rect.height, matrix, false)
 }
 
 private fun scale(bitmap: Bitmap, settings: ConvertSettings, checkCancelled: () -> Unit): Bitmap {
@@ -142,7 +151,8 @@ private fun withMetadata(bytes: ByteArray, source: SourceImage, settings: Conver
     val tags = buildMap {
         if (settings.keepMetadata) {
             val exif = readExif(source.bytes)
-            for (tag in KEPT_TAGS) exif.getAttribute(tag)?.let { put(tag, it) }
+            val kept = if (settings.keepLocation) KEPT_TAGS + LOCATION_TAGS else KEPT_TAGS
+            for (tag in kept) exif.getAttribute(tag)?.let { put(tag, it) }
         }
         for ((tag, value) in settings.metadata) if (value.isNotBlank()) put(tag.exifTag, value)
     }
@@ -171,7 +181,7 @@ private val MetadataTag.exifTag: String
         MetadataTag.CUSTOM -> ExifInterface.TAG_USER_COMMENT
     }
 
-/** What "keep metadata" copies. Leaves out the size and rotation, which the conversion changes. */
+/** What "keep metadata" copies. Leaves out the size and rotation, which the conversion changes, and the location. */
 private val KEPT_TAGS = listOf(
     ExifInterface.TAG_ARTIST,
     ExifInterface.TAG_COPYRIGHT,
@@ -202,6 +212,9 @@ private val KEPT_TAGS = listOf(
     ExifInterface.TAG_METERING_MODE,
     ExifInterface.TAG_WHITE_BALANCE,
     ExifInterface.TAG_FLASH,
+)
+
+private val LOCATION_TAGS = listOf(
     ExifInterface.TAG_GPS_LATITUDE,
     ExifInterface.TAG_GPS_LATITUDE_REF,
     ExifInterface.TAG_GPS_LONGITUDE,

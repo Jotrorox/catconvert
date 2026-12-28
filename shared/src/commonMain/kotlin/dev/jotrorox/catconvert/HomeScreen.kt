@@ -32,6 +32,7 @@ import dev.jotrorox.catconvert.resources.ic_info
 import dev.jotrorox.catconvert.resources.ic_upload
 import dev.jotrorox.catconvert.resources.logo
 import dev.jotrorox.catconvert.resources.logo_dark
+import dev.jotrorox.catconvert.resources.opening
 import dev.jotrorox.catconvert.resources.pick_image
 import dev.jotrorox.catconvert.resources.tagline
 import dev.jotrorox.catconvert.resources.tip_text
@@ -62,24 +63,29 @@ fun HomeScreen(model: ConverterViewModel, dark: Boolean) = Page {
         )
     }
 
+    val opening = model.opening
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(25.dp))
             .background(MaterialTheme.colorScheme.primaryContainer)
-            .clickable(enabled = !model.isOpening, role = Role.Button, onClick = pickImage)
+            .clickable(enabled = opening == null, role = Role.Button, onClick = pickImage)
             .heightIn(min = 180.dp)
             .padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(20.dp, Alignment.CenterVertically),
     ) {
         val color = MaterialTheme.colorScheme.onPrimaryContainer
-        if (model.isOpening) {
+        if (opening != null) {
             CircularProgressIndicator(Modifier.size(48.dp), color = color)
         } else {
             Icon(painterResource(Res.drawable.ic_upload), null, Modifier.size(48.dp), tint = color)
         }
-        Text(stringResource(Res.string.pick_image), color = color, style = MaterialTheme.typography.titleMedium)
+        val text = when {
+            opening == null || opening.total == 1 -> stringResource(Res.string.pick_image)
+            else -> stringResource(Res.string.opening, opening.current, opening.total)
+        }
+        Text(text, color = color, style = MaterialTheme.typography.titleMedium)
     }
 
     Spacer(Modifier.height(8.dp))

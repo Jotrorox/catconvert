@@ -2,6 +2,7 @@ package dev.jotrorox.catconvert
 
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.ImageBitmap
+import kotlin.time.Clock
 
 /** The formats this device can write. */
 expect val writableFormats: Set<ImageFormat>
@@ -11,33 +12,64 @@ expect val losslessFormats: Set<ImageFormat>
 
 expect val encoderName: String
 
-/** The current local time. The pattern letters are the ones Java and Apple share. */
-expect fun formatNow(pattern: String): String
+/** A local time. The pattern letters are the ones Java and Apple share. */
+expect fun formatTime(pattern: String, epochMillis: Long): String
+
+fun formatNow(pattern: String): String = formatTime(pattern, Clock.System.now().toEpochMilliseconds())
 
 expect fun formatFileSize(bytes: Int): String
 
 /** Longest side of a preview, in pixels. */
 internal const val PREVIEW_SIZE = 1600
 
+internal const val THUMBNAIL_SIZE = 200
+
 // These three block and throw when the image can't be read or written.
 
-expect fun openImage(file: PickedFile): SourceImage
+expect fun openImage(bytes: ByteArray): SourceImage
 
 /** Converts [source]. Calls [checkCancelled] now and then, which may throw to stop early. */
 expect fun encodeImage(source: SourceImage, settings: ConvertSettings, checkCancelled: () -> Unit = {}): ByteArray
 
-expect fun decodePreview(bytes: ByteArray): ImageBitmap
+/** Decodes the image with [edit] applied, shrunk to about [maxSize] pixels on its longest side. */
+expect fun decodePreview(bytes: ByteArray, edit: Edit = Edit(), maxSize: Int = PREVIEW_SIZE): ImageBitmap
 
-/** Opens the system photo picker. [onPicked] gets null when the photo can't be read. */
+/** The app's own files on this device. */
+interface Storage {
+    /** The text last given to [writeState], or null. */
+    fun readState(): String?
+
+    fun writeState(text: String)
+
+    /** Makes an empty folder for temporary files. Whatever is left in it is gone when the app starts again. */
+    fun newFolder(): String
+}
+
 @Composable
-expect fun rememberImagePicker(onPicked: (PickedFile?) -> Unit): () -> Unit
+expect fun rememberStorage(): Storage
+
+// These two throw when the file can't be read or written.
+
+expect fun readFile(path: String): ByteArray
+
+expect fun writeFile(path: String, bytes: ByteArray)
+
+expect fun deleteFolder(path: String)
+
+/** Opens the system photo picker, which allows more than one photo. */
+@Composable
+expect fun rememberImagePicker(onPicked: (List<IncomingImage>) -> Unit): () -> Unit
 
 /** Where images can be saved on this device. */
 expect val saveTargets: List<SaveTarget>
 
-/** Saves [image], the latest one passed in, under the file name given to the returned function. */
+/** Saves [files], the latest ones passed in, all or none of them. */
 @Composable
-expect fun rememberImageSaver(image: ConvertedImage?, onResult: (SaveResult) -> Unit): (SaveTarget, String) -> Unit
+expect fun rememberImageSaver(files: List<OutputFile>, onResult: (SaveResult) -> Unit): (SaveTarget) -> Unit
+
+/** Opens the system share sheet. The files must stay where they are, as other apps may read them later. */
+@Composable
+expect fun rememberImageSharer(): (List<OutputFile>) -> Unit
 
 /** Applies the app's dark mode to the system bars and dialogs. Null follows the system. */
 @Composable

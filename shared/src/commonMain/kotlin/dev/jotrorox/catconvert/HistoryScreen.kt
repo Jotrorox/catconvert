@@ -15,6 +15,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -27,6 +28,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.jotrorox.catconvert.resources.Res
+import dev.jotrorox.catconvert.resources.clear_history
 import dev.jotrorox.catconvert.resources.delete
 import dev.jotrorox.catconvert.resources.from_file
 import dev.jotrorox.catconvert.resources.history
@@ -39,7 +41,14 @@ import org.jetbrains.compose.resources.stringResource
 
 @Composable
 fun HistoryScreen(model: ConverterViewModel) = Page {
-    Panel(stringResource(Res.string.history)) {
+    Panel(
+        title = stringResource(Res.string.history),
+        action = {
+            if (model.history.isNotEmpty()) {
+                TextButton(onClick = model::clearHistory) { Text(stringResource(Res.string.clear_history)) }
+            }
+        },
+    ) {
         if (model.history.isEmpty()) {
             Text(
                 text = stringResource(Res.string.history_empty),
@@ -48,7 +57,7 @@ fun HistoryScreen(model: ConverterViewModel) = Page {
             )
         }
         for (entry in model.history) {
-            key(entry.id) { HistoryRow(entry, onDelete = { model.history.remove(entry) }) }
+            key(entry.id) { HistoryRow(entry, onDelete = { model.removeFromHistory(entry) }) }
         }
     }
 }
@@ -73,7 +82,8 @@ private fun HistoryRow(entry: HistoryEntry, onDelete: () -> Unit) {
                 overflow = TextOverflow.MiddleEllipsis,
                 style = MaterialTheme.typography.titleSmall,
             )
-            for (line in listOf("${entry.date} · ${entry.size}", stringResource(Res.string.from_file, entry.sourceName))) {
+            val details = "${formatTime("dd.MM.yy, HH:mm", entry.savedAt)} · ${formatFileSize(entry.size)}"
+            for (line in listOf(details, stringResource(Res.string.from_file, entry.sourceName))) {
                 Text(
                     text = line,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,

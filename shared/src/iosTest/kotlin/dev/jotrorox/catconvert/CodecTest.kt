@@ -1,5 +1,7 @@
 package dev.jotrorox.catconvert
 
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFails
@@ -12,21 +14,18 @@ import org.jetbrains.skia.Surface
 class CodecTest {
     /** Red on the left, clear on the right. */
     private val source = openImage(
-        PickedFile(
-            "test.png",
-            Surface.makeRasterN32Premul(200, 100).run {
-                canvas.drawRect(Rect(0f, 0f, 100f, 100f), Paint().apply { color = Color.RED })
-                makeImageSnapshot().encodeToData()!!.bytes
-            },
-        ),
+        Surface.makeRasterN32Premul(200, 100).run {
+            canvas.drawRect(Rect(0f, 0f, 100f, 100f), Paint().apply { color = Color.RED })
+            makeImageSnapshot().encodeToData()!!.bytes
+        },
     )
 
     private val settings = ConvertSettings(ImageFormat.JPG, width = source.width, height = source.height)
 
-    private fun convert(settings: ConvertSettings) = openImage(PickedFile("out", encodeImage(source, settings)))
+    private fun convert(settings: ConvertSettings) = openImage(encodeImage(source, settings))
 
     private fun SourceImage.pixel(x: Int, y: Int): Int =
-        IntArray(1).also { preview.readPixels(it, x, y, 1, 1) }[0]
+        IntArray(1).also { decodePreview(bytes).readPixels(it, x, y, 1, 1) }[0]
 
     @Test
     fun writesEveryOfferedFormatInEverySize() {
@@ -65,14 +64,72 @@ class CodecTest {
         val first = encodeImage(source, tagged)
         assertTrue("Lens 50mm" in first.decodeToString() && "Hello cat" in first.decodeToString())
 
-        val reopened = openImage(PickedFile("tagged.jpg", first))
+        val reopened = openImage(first)
         assertTrue("Lens 50mm" in encodeImage(reopened, settings.copy(keepMetadata = true)).decodeToString())
         assertTrue("Lens 50mm" !in encodeImage(reopened, settings).decodeToString())
     }
 
     @Test
+    fun turnsAndCropsExactly() {
+        // Four coloured quarters: red, green / blue, white.
+        val quarters = openImage(
+            Surface.makeRasterN32Premul(40, 20).run {
+                for ((index, quarterColor) in listOf(Color.RED, Color.GREEN, Color.BLUE, Color.WHITE).withIndex()) {
+                    val x = index % 2 * 20f
+                    val y = index / 2 * 10f
+                    canvas.drawRect(Rect(x, y, x + 20, y + 10), Paint().apply { color = quarterColor })
+                }
+                makeImageSnapshot().encodeToData()!!.bytes
+            },
+        )
+        // The quarters clockwise from the top left, after 0 to 3 clockwise turns.
+        val clockwise = listOf(Color.RED, Color.GREEN, Color.WHITE, Color.BLUE)
+        for (turns in 0..3) {
+            val (width, height) = Edit(turns).size(40, 20)
+            // One pixel less on each side.
+            val crop = IntRect(1, 1, width - 1, height - 1)
+            val edit = Edit(turns, crop)
+            val png = ConvertSettings(ImageFormat.PNG, width = crop.width, height = crop.height, edit = edit)
+            val result = openImage(encodeImage(quarters, png))
+            assertEquals(crop.size, IntSize(result.width, result.height))
+            val middleX = width / 2 - 1
+            val middleY = height / 2 - 1
+            // Right beside the middle, where a shift by one pixel or any blur would show.
+            val pixels = listOf(
+                result.pixel(middleX - 1, middleY - 1),
+                result.pixel(middleX, middleY - 1),
+                result.pixel(middleX, middleY),
+                result.pixel(middleX - 1, middleY),
+            )
+            val expected = List(4) { clockwise[(it - turns + 4) % 4] }
+            assertEquals(expected, pixels, "$turns turns")
+            val preview = decodePreview(quarters.bytes, edit)
+            assertEquals(crop.size, IntSize(preview.width, preview.height))
+            assertEquals(expected[0], IntArray(1).also { preview.readPixels(it, middleX - 1, middleY - 1, 1, 1) }[0])
+        }
+    }
+
+    @Test
+    fun locationIsOnlyKeptWhenAsked() {
+        val photo = openImage(photoWithLocation(source.bytes))
+        assertTrue(photo.hasLocation && !source.hasLocation)
+        for (format in writableFormats) {
+            val kept = settings.copy(format = format, keepMetadata = true)
+            fun properties(settings: ConvertSettings) = imageProperties(encodeImage(photo, settings)).toString()
+
+            val withoutLocation = properties(kept)
+            assertTrue("Lens 50mm" in withoutLocation, "$format: $withoutLocation")
+            assertTrue("GPS" !in withoutLocation && "Vienna" !in withoutLocation, "$format: $withoutLocation")
+            assertTrue(!openImage(encodeImage(photo, kept)).hasLocation, "$format")
+            assertTrue(openImage(encodeImage(photo, kept.copy(keepLocation = true))).hasLocation, "$format")
+            assertTrue("Lens 50mm" !in properties(kept.copy(keepMetadata = false, keepLocation = true)))
+            assertTrue(!openImage(encodeImage(photo, kept.copy(keepMetadata = false, keepLocation = true))).hasLocation)
+        }
+    }
+
+    @Test
     fun brokenFilesFail() {
-        assertFails { openImage(PickedFile("a.jpg", ByteArray(0))) }
-        assertFails { openImage(PickedFile("a.jpg", ByteArray(100))) }
+        assertFails { openImage(ByteArray(0)) }
+        assertFails { openImage(ByteArray(100)) }
     }
 }

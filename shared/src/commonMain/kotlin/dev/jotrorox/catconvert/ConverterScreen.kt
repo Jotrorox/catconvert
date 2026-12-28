@@ -1,13 +1,20 @@
 package dev.jotrorox.catconvert
 
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
@@ -18,7 +25,9 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
@@ -31,44 +40,64 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.jotrorox.catconvert.resources.Res
 import dev.jotrorox.catconvert.resources.add_metadata
 import dev.jotrorox.catconvert.resources.advanced
 import dev.jotrorox.catconvert.resources.anamorphic
+import dev.jotrorox.catconvert.resources.batch_hint
 import dev.jotrorox.catconvert.resources.bit_depth
 import dev.jotrorox.catconvert.resources.bit_depth_value
+import dev.jotrorox.catconvert.resources.cancel
 import dev.jotrorox.catconvert.resources.close
 import dev.jotrorox.catconvert.resources.compression
-import dev.jotrorox.catconvert.resources.done
+import dev.jotrorox.catconvert.resources.crop
 import dev.jotrorox.catconvert.resources.encoder
 import dev.jotrorox.catconvert.resources.error_convert
+import dev.jotrorox.catconvert.resources.exporting
 import dev.jotrorox.catconvert.resources.filename
 import dev.jotrorox.catconvert.resources.format
 import dev.jotrorox.catconvert.resources.height
 import dev.jotrorox.catconvert.resources.ic_add
 import dev.jotrorox.catconvert.resources.ic_close
+import dev.jotrorox.catconvert.resources.ic_crop
 import dev.jotrorox.catconvert.resources.ic_remove
+import dev.jotrorox.catconvert.resources.ic_share
 import dev.jotrorox.catconvert.resources.ic_sliders
+import dev.jotrorox.catconvert.resources.invalid_scale
 import dev.jotrorox.catconvert.resources.invalid_size
+import dev.jotrorox.catconvert.resources.keep_location
 import dev.jotrorox.catconvert.resources.keep_metadata
+import dev.jotrorox.catconvert.resources.location_kept
+import dev.jotrorox.catconvert.resources.location_removed
+import dev.jotrorox.catconvert.resources.location_removed_batch
 import dev.jotrorox.catconvert.resources.lossless
 import dev.jotrorox.catconvert.resources.lossy
 import dev.jotrorox.catconvert.resources.metadata
 import dev.jotrorox.catconvert.resources.not_available
 import dev.jotrorox.catconvert.resources.original_size
+import dev.jotrorox.catconvert.resources.pixel_size
 import dev.jotrorox.catconvert.resources.quality
 import dev.jotrorox.catconvert.resources.remove_entry
 import dev.jotrorox.catconvert.resources.resolution
+import dev.jotrorox.catconvert.resources.save
+import dev.jotrorox.catconvert.resources.save_all
 import dev.jotrorox.catconvert.resources.save_custom
 import dev.jotrorox.catconvert.resources.save_library
+import dev.jotrorox.catconvert.resources.scale
 import dev.jotrorox.catconvert.resources.scale_presets
 import dev.jotrorox.catconvert.resources.scaling_method
+import dev.jotrorox.catconvert.resources.share
+import dev.jotrorox.catconvert.resources.size_result
 import dev.jotrorox.catconvert.resources.stretch
 import dev.jotrorox.catconvert.resources.stretch_hint
 import dev.jotrorox.catconvert.resources.tag_convert_time
@@ -83,15 +112,17 @@ import org.jetbrains.compose.resources.stringResource
 
 @Composable
 fun ConverterScreen(model: ConverterViewModel) {
-    val source = model.source ?: return
+    val photo = model.photo ?: return
     val settings = model.settings ?: return
-    val validSize = settings.hasValidSize(source)
-    val saveImage = rememberImageSaver(model.result, model::onSaved)
+    // Kept here so that the page is where it was after an export.
+    val scrollState = rememberScrollState()
+    val exporting = model.exporting
+    if (exporting != null && model.isBatch) return ExportProgress(exporting, model::cancelExport)
 
-    Page {
+    Page(scrollState) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                text = source.name,
+                text = photo.name,
                 modifier = Modifier.weight(1f),
                 maxLines = 1,
                 overflow = TextOverflow.MiddleEllipsis,
@@ -101,21 +132,93 @@ fun ConverterScreen(model: ConverterViewModel) {
                 Icon(painterResource(Res.drawable.ic_close), stringResource(Res.string.close), Modifier.size(20.dp))
             }
         }
-        ComparePreview(source, model.result, model.isConverting)
+        if (model.isBatch) PhotoStrip(model.photos, photo, model::select)
+        ComparePreview(model.preview ?: photo.thumbnail, photo.fileSize, model.result, model.isConverting)
         if (model.conversionFailed) ErrorText(stringResource(Res.string.error_convert))
 
-        FormatPanel(settings, model::update)
-        ResolutionPanel(settings, validSize, model)
-        MetadataPanel(settings, source.name, model::update)
-        FilePanel(model, settings.format)
-
-        Button(
-            onClick = { saveImage(model.saveTarget, outputName(model.fileName, settings.format)) },
-            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
-            enabled = model.result != null && !model.isConverting && validSize && model.fileName.isNotBlank(),
-            shape = RoundedCornerShape(16.dp),
+        TextButton(
+            onClick = model::startCrop,
+            modifier = Modifier.align(Alignment.CenterHorizontally),
+            enabled = model.preview != null,
         ) {
-            Text(stringResource(Res.string.done), style = MaterialTheme.typography.titleLarge)
+            Icon(painterResource(Res.drawable.ic_crop), null, Modifier.size(20.dp))
+            Text(stringResource(Res.string.crop), Modifier.padding(start = 8.dp))
+        }
+
+        if (model.isBatch) {
+            Text(
+                text = stringResource(Res.string.batch_hint),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
+        FormatPanel(settings, model::update)
+        if (model.isBatch) ScalePanel(model, settings) else ResolutionPanel(settings, model)
+        MetadataPanel(settings, model, model::update)
+        FilePanel(model, photo.outputName, settings.format)
+
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            OutlinedButton(
+                onClick = { model.startExport(null) },
+                modifier = Modifier.heightIn(min = 56.dp),
+                enabled = model.canExport,
+                shape = RoundedCornerShape(16.dp),
+            ) {
+                Icon(painterResource(Res.drawable.ic_share), null, Modifier.size(20.dp))
+                Text(stringResource(Res.string.share), Modifier.padding(start = 8.dp))
+            }
+            Button(
+                onClick = { model.startExport(model.saveTarget) },
+                modifier = Modifier.weight(1f).heightIn(min = 56.dp),
+                enabled = model.canExport,
+                shape = RoundedCornerShape(16.dp),
+            ) {
+                val text = when {
+                    model.isBatch -> stringResource(Res.string.save_all, model.photos.size)
+                    else -> stringResource(Res.string.save)
+                }
+                Text(text, textAlign = TextAlign.Center, style = MaterialTheme.typography.titleMedium)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ExportProgress(progress: Progress, onCancel: () -> Unit) {
+    Column(
+        modifier = Modifier.fillMaxSize().padding(horizontal = 40.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(20.dp, Alignment.CenterVertically),
+    ) {
+        Text(
+            text = stringResource(Res.string.exporting, progress.current, progress.total),
+            style = MaterialTheme.typography.titleMedium,
+        )
+        LinearProgressIndicator(
+            progress = { (progress.current - 1f) / progress.total },
+            modifier = Modifier.widthIn(max = 400.dp).fillMaxWidth(),
+        )
+        TextButton(onClick = onCancel) { Text(stringResource(Res.string.cancel)) }
+    }
+}
+
+@Composable
+private fun PhotoStrip(photos: List<Photo>, selected: Photo, onSelect: (Photo) -> Unit) {
+    LazyRow(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        items(photos, key = { it.id }) { photo ->
+            val isSelected = photo.id == selected.id
+            val shape = RoundedCornerShape(10.dp)
+            val color = if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent
+            Image(
+                bitmap = photo.thumbnail,
+                contentDescription = photo.name,
+                modifier = Modifier
+                    .size(60.dp)
+                    .clip(shape)
+                    .border(3.dp, color, shape)
+                    .selectable(isSelected, role = Role.Tab) { onSelect(photo) },
+                contentScale = ContentScale.Crop,
+            )
         }
     }
 }
@@ -181,11 +284,49 @@ private fun FormatPanel(settings: ConvertSettings, onChange: (ConvertSettings) -
 }
 
 @Composable
-private fun ResolutionPanel(settings: ConvertSettings, validSize: Boolean, model: ConverterViewModel) = Panel(
+private fun ScalePanel(model: ConverterViewModel, settings: ConvertSettings) = Panel(
     title = stringResource(Res.string.resolution),
-    action = { ScaleMenu(model::setScale) },
+    action = { ScaleMenu(model::changeScale) },
 ) {
-    var scalingOpen by rememberSaveable { mutableStateOf(false) }
+    val isValid = model.hasValidSize
+    InputField(
+        label = stringResource(Res.string.scale),
+        value = if (model.scale == 0) "" else model.scale.toString(),
+        onValueChange = { text -> model.changeScale(text.filter { it in '0'..'9' }.take(3).toIntOrNull() ?: 0) },
+        suffix = "%",
+        keyboardType = KeyboardType.Number,
+        isError = !isValid,
+    )
+    if (isValid) {
+        InfoRow(
+            label = stringResource(Res.string.size_result),
+            value = stringResource(Res.string.pixel_size, settings.width, settings.height),
+        )
+    } else {
+        ErrorText(stringResource(Res.string.invalid_scale))
+    }
+    ScalingField(settings, model::update)
+}
+
+@Composable
+private fun ScalingField(settings: ConvertSettings, onChange: (ConvertSettings) -> Unit) {
+    var isOpen by rememberSaveable { mutableStateOf(false) }
+    SelectField(
+        label = stringResource(Res.string.scaling_method),
+        value = settings.scaling.label,
+        options = Scaling.entries.map { Option(it.label) { onChange(settings.copy(scaling = it)) } },
+        expanded = isOpen,
+        onExpandedChange = { isOpen = it },
+        modifier = Modifier.fillMaxWidth(),
+    )
+}
+
+@Composable
+private fun ResolutionPanel(settings: ConvertSettings, model: ConverterViewModel) = Panel(
+    title = stringResource(Res.string.resolution),
+    action = { ScaleMenu(model::changeScale) },
+) {
+    val validSize = model.hasValidSize
     var anamorphicOpen by rememberSaveable { mutableStateOf(false) }
 
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -194,14 +335,7 @@ private fun ResolutionPanel(settings: ConvertSettings, validSize: Boolean, model
     }
     if (!validSize) ErrorText(stringResource(Res.string.invalid_size))
 
-    SelectField(
-        label = stringResource(Res.string.scaling_method),
-        value = settings.scaling.label,
-        options = Scaling.entries.map { Option(it.label) { model.update(settings.copy(scaling = it)) } },
-        expanded = scalingOpen,
-        onExpandedChange = { scalingOpen = it },
-        modifier = Modifier.fillMaxWidth(),
-    )
+    ScalingField(settings, model::update)
 
     Expandable(stringResource(Res.string.anamorphic), anamorphicOpen, { anamorphicOpen = it }) {
         ControlRow(
@@ -250,15 +384,39 @@ private fun ScaleMenu(onScale: (Int) -> Unit) {
 }
 
 @Composable
-private fun MetadataPanel(settings: ConvertSettings, sourceName: String, onChange: (ConvertSettings) -> Unit) = Panel(
-    title = stringResource(Res.string.metadata),
-) {
+private fun MetadataPanel(
+    settings: ConvertSettings,
+    model: ConverterViewModel,
+    onChange: (ConvertSettings) -> Unit,
+) = Panel(stringResource(Res.string.metadata)) {
+    val sourceName = model.photo?.name.orEmpty()
     ControlRow(
         label = stringResource(Res.string.keep_metadata),
         modifier = Modifier.toggleable(settings.keepMetadata, role = Role.Checkbox) {
             onChange(settings.copy(keepMetadata = it))
         },
     ) { Checkbox(settings.keepMetadata, onCheckedChange = null) }
+
+    if (settings.keepMetadata && model.hasLocation) {
+        Column {
+            ControlRow(
+                label = stringResource(Res.string.keep_location),
+                modifier = Modifier.toggleable(settings.keepLocation, role = Role.Checkbox) {
+                    onChange(settings.copy(keepLocation = it))
+                },
+            ) { Checkbox(settings.keepLocation, onCheckedChange = null) }
+            val hint = when {
+                settings.keepLocation -> Res.string.location_kept
+                model.isBatch -> Res.string.location_removed_batch
+                else -> Res.string.location_removed
+            }
+            Text(
+                text = stringResource(hint),
+                color = MaterialTheme.colorScheme.run { if (settings.keepLocation) error else onSurfaceVariant },
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+    }
 
     for ((tag, value) in settings.metadata) {
         val label = tag.label()
@@ -271,6 +429,8 @@ private fun MetadataPanel(settings: ConvertSettings, sourceName: String, onChang
                 value = value,
                 onValueChange = { onChange(settings.copy(metadata = settings.metadata + (tag to it))) },
                 modifier = Modifier.weight(1f),
+                // In a batch every image gets its own file name.
+                readOnly = model.isBatch && tag == MetadataTag.FILENAME,
             )
             IconButton(onClick = { onChange(settings.copy(metadata = settings.metadata - tag)) }) {
                 Icon(painterResource(Res.drawable.ic_remove), stringResource(Res.string.remove_entry, label))
@@ -320,7 +480,11 @@ private fun MetadataTag.label(): String = stringResource(
 )
 
 @Composable
-private fun FilePanel(model: ConverterViewModel, format: ImageFormat) = Panel(stringResource(Res.string.filename)) {
+private fun FilePanel(
+    model: ConverterViewModel,
+    name: String,
+    format: ImageFormat,
+) = Panel(stringResource(Res.string.filename)) {
     if (saveTargets.size > 1) {
         Row(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
             for (target in saveTargets) {
@@ -340,10 +504,10 @@ private fun FilePanel(model: ConverterViewModel, format: ImageFormat) = Panel(st
     }
     InputField(
         label = stringResource(Res.string.filename),
-        value = model.fileName,
-        onValueChange = { model.fileName = it },
+        value = name,
+        onValueChange = model::rename,
         showLabel = false,
         suffix = ".${format.extension}",
-        isError = model.fileName.isBlank(),
+        isError = name.isBlank(),
     )
 }

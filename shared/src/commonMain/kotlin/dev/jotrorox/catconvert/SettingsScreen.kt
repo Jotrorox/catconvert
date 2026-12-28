@@ -1,12 +1,17 @@
 package dev.jotrorox.catconvert
 
-import androidx.compose.foundation.selection.toggleable
-import androidx.compose.material3.Switch
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.Role
 import dev.jotrorox.catconvert.resources.Res
-import dev.jotrorox.catconvert.resources.dark_mode
+import dev.jotrorox.catconvert.resources.appearance
+import dev.jotrorox.catconvert.resources.appearance_dark
+import dev.jotrorox.catconvert.resources.appearance_light
+import dev.jotrorox.catconvert.resources.appearance_system
 import dev.jotrorox.catconvert.resources.settings_global
 import dev.jotrorox.catconvert.resources.version
 import org.jetbrains.compose.resources.stringResource
@@ -15,12 +20,26 @@ import org.jetbrains.compose.resources.stringResource
 private const val VERSION = "0.1.0"
 
 @Composable
-fun SettingsScreen(model: ConverterViewModel, dark: Boolean) = Page {
+fun SettingsScreen(model: ConverterViewModel) = Page {
+    var appearanceOpen by rememberSaveable { mutableStateOf(false) }
     Panel(stringResource(Res.string.settings_global)) {
-        ControlRow(
-            label = stringResource(Res.string.dark_mode),
-            modifier = Modifier.toggleable(dark, role = Role.Switch) { model.darkMode = it },
-        ) { Switch(dark, onCheckedChange = null) }
+        SelectField(
+            label = stringResource(Res.string.appearance),
+            value = appearanceName(model.darkMode),
+            options = listOf(null, false, true).map { dark -> Option(appearanceName(dark)) { model.setDarkMode(dark) } },
+            expanded = appearanceOpen,
+            onExpandedChange = { appearanceOpen = it },
+            modifier = Modifier.fillMaxWidth(),
+        )
         InfoRow(stringResource(Res.string.version), VERSION)
     }
 }
+
+@Composable
+private fun appearanceName(darkMode: Boolean?): String = stringResource(
+    when (darkMode) {
+        null -> Res.string.appearance_system
+        false -> Res.string.appearance_light
+        true -> Res.string.appearance_dark
+    },
+)

@@ -49,7 +49,7 @@ import org.jetbrains.compose.resources.stringResource
 
 /** The original on the left and the result on the right of a line that can be dragged. */
 @Composable
-fun ComparePreview(source: SourceImage, result: ConvertedImage?, isConverting: Boolean) {
+fun ComparePreview(original: ImageBitmap, fileSize: Int, result: ConvertedImage?, isConverting: Boolean) {
     var split by rememberSaveable { mutableFloatStateOf(0.5f) }
     var width by remember { mutableIntStateOf(1) }
     val handleColor = MaterialTheme.colorScheme.primary
@@ -89,12 +89,12 @@ fun ComparePreview(source: SourceImage, result: ConvertedImage?, isConverting: B
                     .clip(RoundedCornerShape(20.dp))
                     .background(MaterialTheme.colorScheme.surfaceContainer),
             ) {
-                Half(source.preview) { 0f to split }
-                Half(result?.preview ?: source.preview) { split to 1f }
+                Half(original) { 0f to split }
+                Half(result?.preview ?: original) { split to 1f }
             }
         }
         Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            SizeLabel(stringResource(Res.string.original), formatFileSize(source.bytes.size), TextAlign.Start)
+            SizeLabel(stringResource(Res.string.original), formatFileSize(fileSize), TextAlign.Start)
             Box(Modifier.size(24.dp)) {
                 if (isConverting) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
             }

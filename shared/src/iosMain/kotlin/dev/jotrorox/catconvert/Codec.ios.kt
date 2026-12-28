@@ -4,7 +4,10 @@ package dev.jotrorox.catconvert
 
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.toComposeImageBitmap
+import androidx.compose.ui.unit.IntSize
+import kotlin.math.ceil
 import kotlin.math.max
+import kotlin.math.min
 import kotlinx.cinterop.BetaInteropApi
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.IntVar
@@ -24,11 +27,13 @@ import platform.CoreFoundation.CFMutableDataRef
 import platform.CoreFoundation.CFRelease
 import platform.CoreFoundation.CFRetain
 import platform.CoreFoundation.CFStringRef
+import platform.CoreGraphics.CGAffineTransformMake
 import platform.CoreGraphics.CGBitmapContextCreate
 import platform.CoreGraphics.CGBitmapContextCreateImage
 import platform.CoreGraphics.CGBitmapContextGetBytesPerRow
 import platform.CoreGraphics.CGBitmapContextGetData
 import platform.CoreGraphics.CGColorSpaceCreateWithName
+import platform.CoreGraphics.CGContextConcatCTM
 import platform.CoreGraphics.CGContextDrawImage
 import platform.CoreGraphics.CGContextFillRect
 import platform.CoreGraphics.CGContextRef
@@ -36,6 +41,7 @@ import platform.CoreGraphics.CGContextRelease
 import platform.CoreGraphics.CGContextSetInterpolationQuality
 import platform.CoreGraphics.CGContextSetRGBFillColor
 import platform.CoreGraphics.CGImageAlphaInfo
+import platform.CoreGraphics.CGImageCreateWithImageInRect
 import platform.CoreGraphics.CGImageGetAlphaInfo
 import platform.CoreGraphics.CGImageGetHeight
 import platform.CoreGraphics.CGImageGetWidth
@@ -67,7 +73,17 @@ import platform.ImageIO.kCGImagePropertyExifPixelXDimension
 import platform.ImageIO.kCGImagePropertyExifPixelYDimension
 import platform.ImageIO.kCGImagePropertyExifUserComment
 import platform.ImageIO.kCGImagePropertyGPSDictionary
+import platform.ImageIO.kCGImagePropertyGPSLatitude
+import platform.ImageIO.kCGImagePropertyIPTCCity
+import platform.ImageIO.kCGImagePropertyIPTCContentLocationCode
+import platform.ImageIO.kCGImagePropertyIPTCContentLocationName
+import platform.ImageIO.kCGImagePropertyIPTCCountryPrimaryLocationCode
+import platform.ImageIO.kCGImagePropertyIPTCCountryPrimaryLocationName
 import platform.ImageIO.kCGImagePropertyIPTCDictionary
+import platform.ImageIO.kCGImagePropertyIPTCExtLocationCreated
+import platform.ImageIO.kCGImagePropertyIPTCExtLocationShown
+import platform.ImageIO.kCGImagePropertyIPTCProvinceState
+import platform.ImageIO.kCGImagePropertyIPTCSubLocation
 import platform.ImageIO.kCGImagePropertyOrientation
 import platform.ImageIO.kCGImagePropertyPixelHeight
 import platform.ImageIO.kCGImagePropertyPixelWidth
@@ -91,27 +107,35 @@ actual val losslessFormats: Set<ImageFormat> = emptySet()
 
 actual val encoderName: String = "Image I/O"
 
-actual fun openImage(file: PickedFile): SourceImage = withImageSource(file.bytes) { source ->
-    val (width, height) = source.size()
-    SourceImage(file.name, file.bytes, width, height, source.preview())
+actual fun openImage(bytes: ByteArray): SourceImage = withImageSource(bytes) { source ->
+    val size = source.size()
+    SourceImage(bytes, size.width, size.height, source.hasLocation())
 }
 
-actual fun decodePreview(bytes: ByteArray): ImageBitmap = withImageSource(bytes) { it.preview() }
+actual fun decodePreview(bytes: ByteArray, edit: Edit, maxSize: Int): ImageBitmap = withImageSource(bytes) { source ->
+    val size = source.size()
+    val editedSize = edit.size(size.width, size.height)
+    val scale = min(1.0, maxSize.toDouble() / max(editedSize.width, editedSize.height))
+    source.withImage(max(1, ceil(max(size.width, size.height) * scale).toInt())) { image ->
+        image.withEdit(edit, size, image.isOpaque) { context, width, height ->
+            context.toImageBitmap(width, height, image.isOpaque)
+        }
+    }
+}
 
 actual fun encodeImage(source: SourceImage, settings: ConvertSettings, checkCancelled: () -> Unit): ByteArray =
     withImageSource(source.bytes) { imageSource ->
         imageSource.withImage(max(source.width, source.height)) { image ->
             checkCancelled()
             val opaque = settings.format == ImageFormat.JPG || image.isOpaque
-            withContext(source.width, source.height, opaque) { original ->
-                original.draw(image, source.width, source.height)
+            image.withEdit(settings.edit, IntSize(source.width, source.height), opaque) { original, width, height ->
                 checkCancelled()
                 val properties = imageSource.outputProperties(settings)
-                if (source.width == settings.width && source.height == settings.height) {
+                if (width == settings.width && height == settings.height) {
                     original.encode(settings.format, properties)
                 } else {
                     withContext(settings.width, settings.height, opaque) { scaled ->
-                        scale(original, scaled, source, settings, opaque, checkCancelled)
+                        scale(original, scaled, IntSize(width, height), settings, opaque, checkCancelled)
                         scaled.encode(settings.format, properties)
                     }
                 }
@@ -122,7 +146,7 @@ actual fun encodeImage(source: SourceImage, settings: ConvertSettings, checkCanc
 private fun scale(
     from: CGContextRef,
     to: CGContextRef,
-    source: SourceImage,
+    size: IntSize,
     settings: ConvertSettings,
     opaque: Boolean,
     checkCancelled: () -> Unit,
@@ -134,8 +158,8 @@ private fun scale(
     // Opaque contexts leave the alpha byte undefined.
     val alpha = if (opaque) 0xFF000000.toInt() else 0
     resample(
-        sourceWidth = source.width,
-        sourceHeight = source.height,
+        sourceWidth = size.width,
+        sourceHeight = size.height,
         targetWidth = settings.width,
         targetHeight = settings.height,
         scaling = settings.scaling,
@@ -182,28 +206,78 @@ private fun CGImageSourceRef.properties(): Map<*, *> =
         ?: throw ImageException("Not an image")
 
 /** Width and height after applying the Exif rotation. */
-private fun CGImageSourceRef.size(): Pair<Int, Int> {
+private fun CGImageSourceRef.size(): IntSize {
     val properties = properties()
     fun number(key: CFStringRef?) = (properties[key.string] as? Number)?.toInt()
     val width = number(kCGImagePropertyPixelWidth) ?: throw ImageException("No width")
     val height = number(kCGImagePropertyPixelHeight) ?: throw ImageException("No height")
     val rotated = (number(kCGImagePropertyOrientation) ?: 1) >= 5
-    return if (rotated) height to width else width to height
+    return if (rotated) IntSize(height, width) else IntSize(width, height)
 }
 
-private fun CGImageSourceRef.preview(): ImageBitmap = withImage(PREVIEW_SIZE) { image ->
-    val width = CGImageGetWidth(image).toInt()
-    val height = CGImageGetHeight(image).toInt()
-    val opaque = image.isOpaque
-    withContext(width, height, opaque) { context ->
-        context.draw(image, width, height)
-        val rowBytes = CGBitmapContextGetBytesPerRow(context).toInt()
-        val alpha = if (opaque) ColorAlphaType.OPAQUE else ColorAlphaType.PREMUL
-        Image.makeRaster(
-            ImageInfo(width, height, ColorType.BGRA_8888, alpha),
-            CGBitmapContextGetData(context)!!.readBytes(rowBytes * height),
-            rowBytes,
-        ).toComposeImageBitmap()
+private fun CGImageSourceRef.hasLocation(): Boolean {
+    val properties = properties()
+    val gps = properties[kCGImagePropertyGPSDictionary.string] as? Map<*, *>
+    val iptc = properties[kCGImagePropertyIPTCDictionary.string] as? Map<*, *>
+    return gps?.containsKey(kCGImagePropertyGPSLatitude.string) == true ||
+        iptc?.keys?.any { it in iptcLocationKeys } == true
+}
+
+/** Besides coordinates, metadata can name the place in words. */
+private val iptcLocationKeys: Set<String> by lazy {
+    listOf(
+        kCGImagePropertyIPTCCity,
+        kCGImagePropertyIPTCSubLocation,
+        kCGImagePropertyIPTCProvinceState,
+        kCGImagePropertyIPTCCountryPrimaryLocationCode,
+        kCGImagePropertyIPTCCountryPrimaryLocationName,
+        kCGImagePropertyIPTCContentLocationCode,
+        kCGImagePropertyIPTCContentLocationName,
+        kCGImagePropertyIPTCExtLocationCreated,
+        kCGImagePropertyIPTCExtLocationShown,
+    ).map { it.string }.toSet()
+}
+
+private fun CGContextRef.toImageBitmap(width: Int, height: Int, opaque: Boolean): ImageBitmap {
+    val rowBytes = CGBitmapContextGetBytesPerRow(this).toInt()
+    val alpha = if (opaque) ColorAlphaType.OPAQUE else ColorAlphaType.PREMUL
+    return Image.makeRaster(
+        ImageInfo(width, height, ColorType.BGRA_8888, alpha),
+        CGBitmapContextGetData(this)!!.readBytes(rowBytes * height),
+        rowBytes,
+    ).toComposeImageBitmap()
+}
+
+/** Draws the image with [edit], which is meant for an image of size [original], into a bitmap of the new size. */
+private inline fun <T> CGImageRef.withEdit(
+    edit: Edit,
+    original: IntSize,
+    opaque: Boolean,
+    block: (context: CGContextRef, width: Int, height: Int) -> T,
+): T {
+    val size = IntSize(CGImageGetWidth(this).toInt(), CGImageGetHeight(this).toInt())
+    val scaledEdit = edit.scaled(original, size)
+    val (width, height) = scaledEdit.size(size.width, size.height)
+    val rect = scaledEdit.sourceRect(size.width, size.height)
+    val part = CGImageCreateWithImageInRect(
+        this,
+        CGRectMake(rect.left.toDouble(), rect.top.toDouble(), rect.width.toDouble(), rect.height.toDouble()),
+    ) ?: throw ImageException("Can't crop")
+    try {
+        return withContext(width, height, opaque) { context ->
+            // Exact matrices: rotating by an angle would blur the pixels a little.
+            val right = width.toDouble()
+            val top = height.toDouble()
+            when (edit.turns) {
+                1 -> CGContextConcatCTM(context, CGAffineTransformMake(0.0, -1.0, 1.0, 0.0, 0.0, top))
+                2 -> CGContextConcatCTM(context, CGAffineTransformMake(-1.0, 0.0, 0.0, -1.0, right, top))
+                3 -> CGContextConcatCTM(context, CGAffineTransformMake(0.0, 1.0, -1.0, 0.0, right, 0.0))
+            }
+            context.draw(part, rect.width, rect.height)
+            block(context, width, height)
+        }
+    } finally {
+        CGImageRelease(part)
     }
 }
 
@@ -218,8 +292,12 @@ private fun CGImageSourceRef.outputProperties(settings: ConvertSettings): Map<St
         val original = properties()
         (original[kCGImagePropertyExifDictionary.string] as? Map<*, *>)?.let { exif.putAll(it) }
         (original[kCGImagePropertyTIFFDictionary.string] as? Map<*, *>)?.let { tiff.putAll(it) }
-        for (key in listOf(kCGImagePropertyGPSDictionary.string, kCGImagePropertyIPTCDictionary.string)) {
-            original[key]?.let { result[key] = it }
+        val iptc = original[kCGImagePropertyIPTCDictionary.string] as? Map<*, *>
+        if (settings.keepLocation) {
+            original[kCGImagePropertyGPSDictionary.string]?.let { result[kCGImagePropertyGPSDictionary.string] = it }
+        }
+        iptc?.filterKeys { settings.keepLocation || it !in iptcLocationKeys }?.takeIf { it.isNotEmpty() }?.let {
+            result[kCGImagePropertyIPTCDictionary.string] = it
         }
         // The new image is already upright and may have another size.
         tiff.remove(kCGImagePropertyTIFFOrientation.string)
