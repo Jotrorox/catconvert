@@ -15,18 +15,10 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -75,7 +67,6 @@ import dev.jotrorox.catconvert.resources.zoom_fit
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlinx.coroutines.delay
-import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 
 /** The open photo and its result, with the slider that decides how good it looks. */
@@ -110,16 +101,19 @@ fun EntryScreen(model: ConverterViewModel, opened: OpenedEntry) {
         onClose = model::closeEntry,
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            val modifier = Modifier.weight(1f).heightIn(min = 56.dp)
-            val shape = RoundedCornerShape(16.dp)
-            OutlinedButton(onClick = { model.shareEntry(entry) }, modifier = modifier, shape = shape) {
-                Icon(painterResource(Res.drawable.ic_share), null, Modifier.size(20.dp))
-                Text(stringResource(Res.string.share), Modifier.padding(start = 8.dp))
-            }
+            ActionButton(
+                text = stringResource(Res.string.share),
+                onClick = { model.shareEntry(entry) },
+                modifier = if (entry.hasOriginal) Modifier else Modifier.weight(1f),
+                icon = Res.drawable.ic_share,
+            )
             if (entry.hasOriginal) {
-                Button(onClick = { model.convertAgain(entry) }, modifier = modifier, shape = shape) {
-                    Text(stringResource(Res.string.convert_again))
-                }
+                ActionButton(
+                    text = stringResource(Res.string.convert_again),
+                    onClick = { model.convertAgain(entry) },
+                    modifier = Modifier.weight(1f),
+                    primary = true,
+                )
             }
         }
     }
@@ -145,7 +139,7 @@ private fun CompareColumn(
     val size = (result ?: original)?.size
     val viewport = if (size == null || area == IntSize.Zero) null else Viewport(size.toSize(), area.toSize(), zoom)
 
-    Column(Modifier.fillMaxSize().padding(bottom = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(Modifier.fillMaxSize().aboveTabBar().padding(bottom = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 text = title,
@@ -154,14 +148,12 @@ private fun CompareColumn(
                 overflow = TextOverflow.MiddleEllipsis,
                 style = MaterialTheme.typography.titleMedium,
             )
-            IconButton(onClick = onClose) {
-                Icon(painterResource(Res.drawable.ic_close), stringResource(Res.string.close), Modifier.size(20.dp))
-            }
+            IconAction(Res.drawable.ic_close, stringResource(Res.string.close), onClose)
         }
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
             Box(Modifier.fillMaxSize().padding(bottom = HANDLE_RADIUS).onSizeChanged { area = it })
             if (viewport == null) {
-                CircularProgressIndicator()
+                Spinner()
             } else {
                 ZoomedPictures(original, result, viewport, decode, onZoom = { zoom = it })
             }
@@ -185,18 +177,14 @@ private val ZoomSaver = listSaver<Zoom, Float>(
 @Composable
 private fun ZoomChips(viewport: Viewport, onZoom: (Zoom) -> Unit) {
     FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
-        FilterChip(
-            selected = !viewport.isZoomed,
-            onClick = { onZoom(Zoom()) },
-            label = { Text(stringResource(Res.string.zoom_fit)) },
-        )
+        Chip(stringResource(Res.string.zoom_fit), onClick = { onZoom(Zoom()) }, selected = !viewport.isZoomed)
         for (scale in listOf(1, 2, 4)) {
-            FilterChip(
+            Chip(
+                text = "${scale * 100} %",
                 selected = viewport.isZoomed && abs(viewport.scale - scale) < 0.01f,
                 onClick = { onZoom(viewport.scaledTo(scale.toFloat())) },
                 // Small pictures are already larger than this.
                 enabled = scale > viewport.fit,
-                label = { Text("${scale * 100} %") },
             )
         }
     }

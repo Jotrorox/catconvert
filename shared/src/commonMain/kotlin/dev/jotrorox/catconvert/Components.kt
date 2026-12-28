@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -33,7 +34,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
@@ -50,7 +50,7 @@ import dev.jotrorox.catconvert.resources.ic_dropdown
 import dev.jotrorox.catconvert.resources.ic_expand
 import org.jetbrains.compose.resources.painterResource
 
-private val FieldShape = RoundedCornerShape(10.dp)
+private val FieldShape = RoundedCornerShape(14.dp)
 
 internal val PAGE_WIDTH = 520.dp
 
@@ -66,19 +66,31 @@ fun Page(scrollState: ScrollState = rememberScrollState(), content: @Composable 
         contentAlignment = Alignment.TopCenter,
     ) {
         Column(
-            modifier = Modifier.widthIn(max = PAGE_WIDTH).fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp),
+            modifier = Modifier
+                .widthIn(max = PAGE_WIDTH)
+                .fillMaxWidth()
+                .aboveTabBar()
+                .padding(horizontal = 20.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
             content = content,
         )
     }
 }
 
+/** What a tab is called, at the top of its page. */
+@Composable
+fun PageTitle(text: String, modifier: Modifier = Modifier) = Text(
+    text = text,
+    modifier = modifier.heightIn(min = 48.dp).wrapContentHeight().semantics { heading() },
+    style = MaterialTheme.typography.headlineMedium,
+)
+
 @Composable
 fun Panel(title: String? = null, action: @Composable () -> Unit = {}, content: @Composable ColumnScope.() -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
+            .clip(RoundedCornerShape(22.dp))
             .background(MaterialTheme.colorScheme.surfaceContainer)
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -113,7 +125,7 @@ fun SelectField(
         modifier
             .clip(FieldShape)
             .background(MaterialTheme.colorScheme.surfaceContainerLowest)
-            .border(1.dp, MaterialTheme.colorScheme.surfaceContainerHighest, FieldShape),
+            .border(1.5.dp, MaterialTheme.colorScheme.surfaceContainerHighest, FieldShape),
     ) {
         Row(
             modifier = Modifier
@@ -230,7 +242,7 @@ internal fun FieldBox(label: String?, suffix: String?, isError: Boolean, field: 
         modifier = Modifier
             .clip(FieldShape)
             .background(colors.surfaceContainerLowest)
-            .border(1.dp, if (isError) colors.error else colors.surfaceContainerHighest, FieldShape)
+            .border(1.5.dp, if (isError) colors.error else colors.surfaceContainerHighest, FieldShape)
             .heightIn(min = 48.dp)
             .padding(horizontal = 14.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -265,7 +277,7 @@ fun InfoRow(label: String, value: String, modifier: Modifier = Modifier) {
     }
 }
 
-/** A label with a switch, checkbox or radio button that toggles from anywhere in the row. */
+/** A label with a [Toggle] that is tapped from anywhere in the row. */
 @Composable
 fun ControlRow(label: String, modifier: Modifier, control: @Composable () -> Unit) {
     Row(

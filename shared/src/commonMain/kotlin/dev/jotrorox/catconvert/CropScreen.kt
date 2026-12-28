@@ -11,19 +11,11 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -56,7 +48,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toRect
@@ -73,7 +64,6 @@ import dev.jotrorox.catconvert.resources.pixel_size
 import dev.jotrorox.catconvert.resources.reset
 import dev.jotrorox.catconvert.resources.rotate
 import kotlin.math.min
-import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 
 private val RectSaver = listSaver<Rect, Float>(
@@ -96,13 +86,13 @@ fun CropScreen(model: ConverterViewModel) {
     val crop = frame.toPixels(size, shape.ratio)
 
     Column(
-        modifier = Modifier.fillMaxSize().padding(vertical = 16.dp),
+        modifier = Modifier.fillMaxSize().aboveTabBar().padding(vertical = 16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
             when (val image = model.cropImage) {
-                null -> CircularProgressIndicator()
+                null -> Spinner()
                 else -> CropFrame(image, turns, mirrored, size.toSize(), frame, shape.ratio, onChange = { frame = it })
             }
         }
@@ -113,43 +103,40 @@ fun CropScreen(model: ConverterViewModel) {
         )
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
             for (option in CropShape.entries) {
-                FilterChip(
+                Chip(
+                    text = when (option) {
+                        CropShape.FREE -> stringResource(Res.string.crop_free)
+                        else -> "${option.width}:${option.height}"
+                    },
                     selected = option == shape,
                     onClick = {
                         shape = option
                         if (option != CropShape.FREE) frame = option.largestIn(size.toSize())
                     },
-                    label = {
-                        Text(
-                            if (option == CropShape.FREE) stringResource(Res.string.crop_free)
-                            else "${option.width}:${option.height}",
-                        )
-                    },
                 )
             }
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally)) {
-            TextButton(
+            TextAction(
+                text = stringResource(Res.string.rotate),
                 onClick = {
                     frame = frame.turned(size.height.toFloat())
                     shape = shape.turned()
                     // Mirroring comes after turning, which makes a turn go the other way.
                     turns = (turns + if (mirrored) 3 else 1) % 4
                 },
-            ) {
-                Icon(painterResource(Res.drawable.ic_rotate), null, Modifier.size(20.dp))
-                Text(stringResource(Res.string.rotate), Modifier.padding(start = 8.dp))
-            }
-            TextButton(
+                icon = Res.drawable.ic_rotate,
+            )
+            TextAction(
+                text = stringResource(Res.string.mirror),
                 onClick = {
                     frame = frame.mirrored(size.width.toFloat())
                     mirrored = !mirrored
                 },
-            ) {
-                Icon(painterResource(Res.drawable.ic_mirror), null, Modifier.size(20.dp))
-                Text(stringResource(Res.string.mirror), Modifier.padding(start = 8.dp))
-            }
-            TextButton(
+                icon = Res.drawable.ic_mirror,
+            )
+            TextAction(
+                text = stringResource(Res.string.reset),
                 onClick = {
                     turns = 0
                     mirrored = false
@@ -157,22 +144,19 @@ fun CropScreen(model: ConverterViewModel) {
                     frame = Rect(0f, 0f, photo.width.toFloat(), photo.height.toFloat())
                 },
                 enabled = turns != 0 || mirrored || shape != CropShape.FREE || crop.size != size,
-            ) { Text(stringResource(Res.string.reset)) }
+            )
         }
         Row(
             modifier = Modifier.widthIn(max = 520.dp).padding(horizontal = 20.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            val modifier = Modifier.weight(1f).heightIn(min = 56.dp)
-            val buttonShape = RoundedCornerShape(16.dp)
-            OutlinedButton(onClick = model::cancelCrop, modifier = modifier, shape = buttonShape) {
-                Text(stringResource(Res.string.cancel))
-            }
-            Button(
+            ActionButton(stringResource(Res.string.cancel), model::cancelCrop, Modifier.weight(1f))
+            ActionButton(
+                text = stringResource(Res.string.apply),
                 onClick = { model.applyEdit(Edit(turns, crop.takeIf { it.size != size }, mirrored)) },
-                modifier = modifier,
-                shape = buttonShape,
-            ) { Text(stringResource(Res.string.apply)) }
+                modifier = Modifier.weight(1f),
+                primary = true,
+            )
         }
     }
 }

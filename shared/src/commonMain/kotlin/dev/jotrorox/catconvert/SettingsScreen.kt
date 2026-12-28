@@ -12,6 +12,7 @@ import dev.jotrorox.catconvert.resources.appearance
 import dev.jotrorox.catconvert.resources.appearance_dark
 import dev.jotrorox.catconvert.resources.appearance_light
 import dev.jotrorox.catconvert.resources.appearance_system
+import dev.jotrorox.catconvert.resources.nav_settings
 import dev.jotrorox.catconvert.resources.settings_global
 import dev.jotrorox.catconvert.resources.version
 import org.jetbrains.compose.resources.stringResource
@@ -22,6 +23,7 @@ private const val VERSION = "0.1.0"
 @Composable
 fun SettingsScreen(model: ConverterViewModel) = Page {
     var appearanceOpen by rememberSaveable { mutableStateOf(false) }
+    PageTitle(stringResource(Res.string.nav_settings))
     Panel(stringResource(Res.string.settings_global)) {
         SelectField(
             label = stringResource(Res.string.appearance),

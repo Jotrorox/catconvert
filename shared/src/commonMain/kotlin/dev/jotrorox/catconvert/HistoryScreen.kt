@@ -6,8 +6,10 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.add
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -17,13 +19,9 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -36,8 +34,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.jotrorox.catconvert.resources.Res
@@ -60,20 +56,18 @@ import org.jetbrains.compose.resources.stringResource
 @Composable
 fun HistoryScreen(model: ConverterViewModel) = LazyColumn(
     modifier = Modifier.fillMaxSize(),
-    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
+    contentPadding = LocalTabBarInsets.current
+        .add(WindowInsets(left = 20.dp, top = 16.dp, right = 20.dp, bottom = 16.dp))
+        .asPaddingValues(),
     horizontalAlignment = Alignment.CenterHorizontally,
     verticalArrangement = Arrangement.spacedBy(8.dp),
 ) {
     item {
         Column(Modifier.widthIn(max = PAGE_WIDTH).fillMaxWidth()) {
             Row(Modifier.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = stringResource(Res.string.history),
-                    modifier = Modifier.weight(1f).semantics { heading() },
-                    style = MaterialTheme.typography.titleMedium,
-                )
+                PageTitle(stringResource(Res.string.history), Modifier.weight(1f))
                 if (model.history.isNotEmpty()) {
-                    TextButton(onClick = model::clearHistory) { Text(stringResource(Res.string.clear_history)) }
+                    TextAction(stringResource(Res.string.clear_history), model::clearHistory)
                 }
             }
             val size = model.history.sumOf { it.keptSize }
@@ -103,7 +97,7 @@ private fun HistoryRow(model: ConverterViewModel, entry: HistoryEntry) {
         modifier = Modifier
             .widthIn(max = PAGE_WIDTH)
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(20.dp))
             .background(MaterialTheme.colorScheme.surfaceContainer)
             .clickable(enabled = isKept, role = Role.Button) { model.openEntry(entry) }
             .padding(start = 10.dp, top = 10.dp, bottom = 10.dp),
@@ -113,7 +107,7 @@ private fun HistoryRow(model: ConverterViewModel, entry: HistoryEntry) {
         Box(
             modifier = Modifier
                 .size(60.dp)
-                .clip(RoundedCornerShape(10.dp))
+                .clip(RoundedCornerShape(12.dp))
                 .background(MaterialTheme.colorScheme.surfaceContainerLowest),
             contentAlignment = Alignment.Center,
         ) {
@@ -141,14 +135,12 @@ private fun HistoryRow(model: ConverterViewModel, entry: HistoryEntry) {
             }
         }
         Box {
-            IconButton(onClick = { menuOpen = true }) {
-                val label = stringResource(Res.string.more_options, entry.name)
-                Icon(painterResource(Res.drawable.ic_more), label, Modifier.size(20.dp))
-            }
-            DropdownMenu(menuOpen, onDismissRequest = { menuOpen = false }) {
+            val label = stringResource(Res.string.more_options, entry.name)
+            IconAction(Res.drawable.ic_more, label, onClick = { menuOpen = true })
+            Menu(menuOpen, onClose = { menuOpen = false }) {
                 @Composable
-                fun Item(label: StringResource, action: (HistoryEntry) -> Unit) = DropdownMenuItem(
-                    text = { Text(stringResource(label)) },
+                fun Item(label: StringResource, action: (HistoryEntry) -> Unit) = MenuItem(
+                    text = stringResource(label),
                     onClick = {
                         menuOpen = false
                         action(entry)

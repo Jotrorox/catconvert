@@ -1,26 +1,25 @@
 package dev.jotrorox.catconvert
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.tooling.preview.Preview
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.compose.NavigationBackHandler
@@ -31,15 +30,7 @@ import dev.jotrorox.catconvert.resources.error_convert_some
 import dev.jotrorox.catconvert.resources.error_open
 import dev.jotrorox.catconvert.resources.error_open_some
 import dev.jotrorox.catconvert.resources.error_save
-import dev.jotrorox.catconvert.resources.ic_history
-import dev.jotrorox.catconvert.resources.ic_home
-import dev.jotrorox.catconvert.resources.ic_settings
-import dev.jotrorox.catconvert.resources.nav_history
-import dev.jotrorox.catconvert.resources.nav_home
-import dev.jotrorox.catconvert.resources.nav_settings
 import org.jetbrains.compose.resources.getString
-import org.jetbrains.compose.resources.painterResource
-import org.jetbrains.compose.resources.stringResource
 
 @Composable
 @Preview
@@ -72,28 +63,39 @@ fun App(inbox: Inbox = remember { Inbox() }) {
         )
 
         Scaffold(
-            bottomBar = { BottomBar(model) },
-            snackbarHost = { SnackbarHost(snackbars) },
-        ) { padding ->
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .background(MaterialTheme.colorScheme.background)
-                    .padding(padding)
-                    .consumeWindowInsets(padding)
-                    .imePadding(),
-            ) {
-                when (model.tab) {
-                    Tab.SETTINGS -> SettingsScreen(model)
-                    Tab.HOME -> when {
-                        model.photos.isEmpty() -> HomeScreen(model, dark)
-                        model.isCropping -> CropScreen(model)
-                        model.isComparing -> CompareScreen(model)
-                        else -> ConverterScreen(model)
+            bottomBar = {
+                TabBar(model.tab) { tab ->
+                    // A second tap leaves the open image.
+                    when {
+                        tab != model.tab -> model.tab = tab
+                        tab == Tab.HOME -> model.goBack()
+                        tab == Tab.HISTORY -> model.closeEntry()
                     }
-                    Tab.HISTORY -> when (val opened = model.openedEntry) {
-                        null -> HistoryScreen(model)
-                        else -> EntryScreen(model, opened)
+                }
+            },
+            snackbarHost = { SnackbarHost(snackbars) { Toast(it.visuals.message) } },
+        ) { padding ->
+            val direction = LocalLayoutDirection.current
+            val besideTabBar = PaddingValues(
+                start = padding.calculateStartPadding(direction),
+                top = padding.calculateTopPadding(),
+                end = padding.calculateEndPadding(direction),
+            )
+            val tabBar = WindowInsets(bottom = padding.calculateBottomPadding())
+            CompositionLocalProvider(LocalTabBarInsets provides tabBar) {
+                Box(Modifier.fillMaxSize().padding(besideTabBar).consumeWindowInsets(besideTabBar).imePadding()) {
+                    when (model.tab) {
+                        Tab.SETTINGS -> SettingsScreen(model)
+                        Tab.HOME -> when {
+                            model.photos.isEmpty() -> HomeScreen(model, dark)
+                            model.isCropping -> CropScreen(model)
+                            model.isComparing -> CompareScreen(model)
+                            else -> ConverterScreen(model)
+                        }
+                        Tab.HISTORY -> when (val opened = model.openedEntry) {
+                            null -> HistoryScreen(model)
+                            else -> EntryScreen(model, opened)
+                        }
                     }
                 }
             }
@@ -114,31 +116,6 @@ private fun SendExports(model: ConverterViewModel) {
             model.onShared()
         } else {
             save(export.target)
-        }
-    }
-}
-
-@Composable
-private fun BottomBar(model: ConverterViewModel) {
-    NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
-        for (tab in Tab.entries) {
-            val (icon, label) = when (tab) {
-                Tab.SETTINGS -> Res.drawable.ic_settings to Res.string.nav_settings
-                Tab.HOME -> Res.drawable.ic_home to Res.string.nav_home
-                Tab.HISTORY -> Res.drawable.ic_history to Res.string.nav_history
-            }
-            NavigationBarItem(
-                selected = model.tab == tab,
-                onClick = {
-                    // A second tap leaves the open image.
-                    when {
-                        tab != model.tab -> model.tab = tab
-                        tab == Tab.HOME -> model.goBack()
-                        tab == Tab.HISTORY -> model.closeEntry()
-                    }
-                },
-                icon = { Icon(painterResource(icon), stringResource(label), Modifier.size(28.dp)) },
-            )
         }
     }
 }

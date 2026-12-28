@@ -17,9 +17,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilledTonalIconButton
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -60,7 +57,6 @@ import dev.jotrorox.catconvert.resources.pause
 import dev.jotrorox.catconvert.resources.play
 import dev.jotrorox.catconvert.resources.result
 import dev.jotrorox.catconvert.resources.zoom
-import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 
 /**
@@ -123,9 +119,8 @@ fun ComparePreview(
             }
             Row(Modifier.align(Alignment.TopEnd).padding(8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 if (original?.animation != null) PlayButton(isPlaying) { isPlaying = !isPlaying }
-                FilledTonalIconButton(onZoom, enabled = original != null) {
-                    Icon(painterResource(Res.drawable.ic_zoom), stringResource(Res.string.zoom), Modifier.size(20.dp))
-                }
+                val label = stringResource(Res.string.zoom)
+                IconAction(Res.drawable.ic_zoom, label, onZoom, floating = true, enabled = original != null)
             }
         }
         FileSizes(fileSize, result, isConverting, Modifier.padding(top = 4.dp))
@@ -153,7 +148,7 @@ internal fun FileSizes(original: Int?, result: Picture?, isConverting: Boolean, 
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         SizeLabel(stringResource(Res.string.original), original?.let(::formatFileSize) ?: "–", TextAlign.Start)
         Box(Modifier.size(24.dp)) {
-            if (isConverting) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+            if (isConverting) Spinner(Modifier.size(20.dp))
         }
         val size = when {
             isConverting -> stringResource(Res.string.converting)
@@ -166,13 +161,11 @@ internal fun FileSizes(original: Int?, result: Picture?, isConverting: Boolean, 
 
 @Composable
 internal fun PlayButton(isPlaying: Boolean, onClick: () -> Unit) {
-    FilledTonalIconButton(onClick) {
-        val (icon, label) = when {
-            isPlaying -> Res.drawable.ic_pause to Res.string.pause
-            else -> Res.drawable.ic_play to Res.string.play
-        }
-        Icon(painterResource(icon), stringResource(label), Modifier.size(20.dp))
+    val (icon, label) = when {
+        isPlaying -> Res.drawable.ic_pause to Res.string.pause
+        else -> Res.drawable.ic_play to Res.string.play
     }
+    IconAction(icon, stringResource(label), onClick, floating = true)
 }
 
 /** The line between the two pictures. It ends in a handle that hangs below them. */

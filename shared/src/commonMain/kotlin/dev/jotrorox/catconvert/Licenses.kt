@@ -13,7 +13,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -34,14 +33,16 @@ import dev.jotrorox.catconvert.resources.licenses
 import dev.jotrorox.catconvert.resources.licenses_hint
 import org.jetbrains.compose.resources.stringResource
 
-/** The libraries in codecs/CMakeLists.txt, whose licenses have to come with the app, in files/licenses. */
+/** The libraries in codecs/CMakeLists.txt and the fonts in composeResources/font, whose licenses have to come with the app, in files/licenses. */
 private val libraries = mapOf(
     "Brotli" to "MIT",
+    "Grandstander" to "OFL 1.1",
     "Highway" to "Apache 2.0",
     "libaom" to "BSD",
     "libheif" to "LGPL 3",
     "libjxl" to "BSD",
     "libwebp" to "BSD",
+    "Mali" to "OFL 1.1",
     "skcms" to "BSD",
 )
 
@@ -79,7 +80,7 @@ private fun LicenseDialog(name: String, onClose: () -> Unit) = Dialog(onClose) {
     }
     Column(
         Modifier
-            .clip(RoundedCornerShape(20.dp))
+            .clip(RoundedCornerShape(22.dp))
             .background(MaterialTheme.colorScheme.surfaceContainer),
     ) {
         Text(
@@ -98,6 +99,6 @@ private fun LicenseDialog(name: String, onClose: () -> Unit) = Dialog(onClose) {
                 )
             }
         }
-        TextButton(onClose, Modifier.align(Alignment.End).padding(8.dp)) { Text(stringResource(Res.string.close)) }
+        TextAction(stringResource(Res.string.close), onClose, Modifier.align(Alignment.End).padding(8.dp))
     }
 }

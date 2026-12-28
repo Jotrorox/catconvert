@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -22,21 +21,9 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.AssistChip
-import androidx.compose.material3.Button
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.RadioButton
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -59,7 +46,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.OffsetMapping
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.TransformedText
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.jotrorox.catconvert.resources.Res
@@ -127,7 +113,6 @@ import dev.jotrorox.catconvert.resources.this_image
 import dev.jotrorox.catconvert.resources.use_pattern
 import dev.jotrorox.catconvert.resources.width
 import kotlin.math.roundToInt
-import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
@@ -148,9 +133,7 @@ fun ConverterScreen(model: ConverterViewModel) {
                 overflow = TextOverflow.MiddleEllipsis,
                 style = MaterialTheme.typography.titleMedium,
             )
-            IconButton(onClick = model::close) {
-                Icon(painterResource(Res.drawable.ic_close), stringResource(Res.string.close), Modifier.size(20.dp))
-            }
+            IconAction(Res.drawable.ic_close, stringResource(Res.string.close), model::close)
         }
         if (model.isBatch) PhotoStrip(model.photos, photo, model::select)
         ComparePreview(
@@ -163,14 +146,13 @@ fun ConverterScreen(model: ConverterViewModel) {
         )
         if (model.conversionFailed) ErrorText(stringResource(Res.string.error_convert))
 
-        TextButton(
+        TextAction(
+            text = stringResource(Res.string.crop),
             onClick = model::startCrop,
             modifier = Modifier.align(Alignment.CenterHorizontally),
+            icon = Res.drawable.ic_crop,
             enabled = model.original != null,
-        ) {
-            Icon(painterResource(Res.drawable.ic_crop), null, Modifier.size(20.dp))
-            Text(stringResource(Res.string.crop), Modifier.padding(start = 8.dp))
-        }
+        )
 
         if (model.isBatch) {
             Text(
@@ -185,27 +167,22 @@ fun ConverterScreen(model: ConverterViewModel) {
         FilePanel(model, photo, settings.format)
 
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            OutlinedButton(
+            ActionButton(
+                text = stringResource(Res.string.share),
                 onClick = { model.startExport(null) },
-                modifier = Modifier.heightIn(min = 56.dp),
+                icon = Res.drawable.ic_share,
                 enabled = model.canExport,
-                shape = RoundedCornerShape(16.dp),
-            ) {
-                Icon(painterResource(Res.drawable.ic_share), null, Modifier.size(20.dp))
-                Text(stringResource(Res.string.share), Modifier.padding(start = 8.dp))
-            }
-            Button(
-                onClick = { model.startExport(model.saveTarget) },
-                modifier = Modifier.weight(1f).heightIn(min = 56.dp),
-                enabled = model.canExport,
-                shape = RoundedCornerShape(16.dp),
-            ) {
-                val text = when {
+            )
+            ActionButton(
+                text = when {
                     model.isBatch -> stringResource(Res.string.save_all, model.photos.size)
                     else -> stringResource(Res.string.save)
-                }
-                Text(text, textAlign = TextAlign.Center, style = MaterialTheme.typography.titleMedium)
-            }
+                },
+                onClick = { model.startExport(model.saveTarget) },
+                modifier = Modifier.weight(1f),
+                primary = true,
+                enabled = model.canExport,
+            )
         }
     }
 }
@@ -213,7 +190,7 @@ fun ConverterScreen(model: ConverterViewModel) {
 @Composable
 private fun ExportProgress(progress: Progress, onCancel: () -> Unit) {
     Column(
-        modifier = Modifier.fillMaxSize().padding(horizontal = 40.dp),
+        modifier = Modifier.fillMaxSize().aboveTabBar().padding(horizontal = 40.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(20.dp, Alignment.CenterVertically),
     ) {
@@ -221,11 +198,11 @@ private fun ExportProgress(progress: Progress, onCancel: () -> Unit) {
             text = stringResource(Res.string.exporting, progress.current, progress.total),
             style = MaterialTheme.typography.titleMedium,
         )
-        LinearProgressIndicator(
-            progress = { (progress.current - 1f) / progress.total },
+        ProgressBar(
+            progress = (progress.current - 1f) / progress.total,
             modifier = Modifier.widthIn(max = 400.dp).fillMaxWidth(),
         )
-        TextButton(onClick = onCancel) { Text(stringResource(Res.string.cancel)) }
+        TextAction(stringResource(Res.string.cancel), onCancel)
     }
 }
 
@@ -234,7 +211,7 @@ private fun PhotoStrip(photos: List<Photo>, selected: Photo, onSelect: (Photo) -
     LazyRow(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         items(photos, key = { it.id }) { photo ->
             val isSelected = photo.id == selected.id
-            val shape = RoundedCornerShape(10.dp)
+            val shape = RoundedCornerShape(12.dp)
             val color = if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent
             Image(
                 bitmap = photo.thumbnail,
@@ -317,12 +294,12 @@ private val ConvertSettings.isLossless: Boolean get() = !format.lossy || (lossle
 internal fun CompressionSlider(settings: ConvertSettings, onChange: (ConvertSettings) -> Unit) = Column {
     val label = stringResource(Res.string.compression)
     InfoRow(label, if (settings.isLossless) stringResource(Res.string.lossless) else "${settings.compression} %")
-    Slider(
+    ValueSlider(
         value = settings.compression.toFloat(),
         onValueChange = { onChange(settings.copy(compression = it.roundToInt())) },
+        range = 0f..100f,
         modifier = Modifier.semantics { contentDescription = label },
         enabled = !settings.isLossless,
-        valueRange = 0f..100f,
     )
 }
 
@@ -384,7 +361,7 @@ private fun ResolutionPanel(settings: ConvertSettings, model: ConverterViewModel
         ControlRow(
             label = stringResource(Res.string.stretch),
             modifier = Modifier.toggleable(settings.stretch, role = Role.Switch, onValueChange = model::setStretch),
-        ) { Switch(settings.stretch, onCheckedChange = null) }
+        ) { Toggle(settings.stretch) }
         Text(
             text = stringResource(Res.string.stretch_hint),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -409,13 +386,11 @@ private fun SizeField(label: String, value: Int, onChange: (Int) -> Unit, valid:
 private fun ScaleMenu(onScale: (Int) -> Unit) {
     var open by rememberSaveable { mutableStateOf(false) }
     Box {
-        IconButton(onClick = { open = true }) {
-            Icon(painterResource(Res.drawable.ic_sliders), stringResource(Res.string.scale_presets))
-        }
-        DropdownMenu(open, onDismissRequest = { open = false }) {
+        IconAction(Res.drawable.ic_sliders, stringResource(Res.string.scale_presets), onClick = { open = true })
+        Menu(open, onClose = { open = false }) {
             for (percent in listOf(100, 75, 50, 25)) {
-                DropdownMenuItem(
-                    text = { Text(if (percent == 100) stringResource(Res.string.original_size) else "$percent %") },
+                MenuItem(
+                    text = if (percent == 100) stringResource(Res.string.original_size) else "$percent %",
                     onClick = {
                         onScale(percent)
                         open = false
@@ -443,19 +418,19 @@ private fun MetadataPanel(
     val sourceName = model.photo?.name.orEmpty()
     ControlRow(
         label = stringResource(Res.string.keep_metadata),
-        modifier = Modifier.toggleable(settings.keepMetadata, role = Role.Checkbox) {
+        modifier = Modifier.toggleable(settings.keepMetadata, role = Role.Switch) {
             onChange(settings.copy(keepMetadata = it))
         },
-    ) { Checkbox(settings.keepMetadata, onCheckedChange = null) }
+    ) { Toggle(settings.keepMetadata) }
 
     if (settings.keepMetadata && model.hasLocation) {
         Column {
             ControlRow(
                 label = stringResource(Res.string.keep_location),
-                modifier = Modifier.toggleable(settings.keepLocation, role = Role.Checkbox) {
+                modifier = Modifier.toggleable(settings.keepLocation, role = Role.Switch) {
                     onChange(settings.copy(keepLocation = it))
                 },
-            ) { Checkbox(settings.keepLocation, onCheckedChange = null) }
+            ) { Toggle(settings.keepLocation) }
             val hint = when {
                 settings.keepLocation -> Res.string.location_kept
                 model.isBatch -> Res.string.location_removed_batch
@@ -483,9 +458,11 @@ private fun MetadataPanel(
                 // In a batch every image gets its own file name.
                 readOnly = model.isBatch && tag == MetadataTag.FILENAME,
             )
-            IconButton(onClick = { onChange(settings.copy(metadata = settings.metadata - tag)) }) {
-                Icon(painterResource(Res.drawable.ic_remove), stringResource(Res.string.remove_entry, label))
-            }
+            IconAction(
+                icon = Res.drawable.ic_remove,
+                label = stringResource(Res.string.remove_entry, label),
+                onClick = { onChange(settings.copy(metadata = settings.metadata - tag)) },
+            )
         }
     }
 
@@ -493,14 +470,15 @@ private fun MetadataPanel(
     if (unused.isNotEmpty()) {
         var open by rememberSaveable { mutableStateOf(false) }
         Box {
-            TextButton(onClick = { open = true }) {
-                Icon(painterResource(Res.drawable.ic_add), null, Modifier.size(20.dp))
-                Text(stringResource(Res.string.add_metadata), Modifier.padding(start = 8.dp))
-            }
-            DropdownMenu(open, onDismissRequest = { open = false }) {
+            TextAction(
+                text = stringResource(Res.string.add_metadata),
+                onClick = { open = true },
+                icon = Res.drawable.ic_add,
+            )
+            Menu(open, onClose = { open = false }) {
                 for (tag in unused) {
-                    DropdownMenuItem(
-                        text = { Text(tag.label()) },
+                    MenuItem(
+                        text = tag.label(),
                         onClick = {
                             onChange(settings.copy(metadata = settings.metadata + (tag to tag.initialValue(sourceName))))
                             open = false
@@ -537,21 +515,19 @@ private fun FilePanel(
     format: ImageFormat,
 ) = Panel(stringResource(Res.string.filename)) {
     if (saveTargets.size > 1) {
-        Row(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-            for (target in saveTargets) {
-                val label = when (target) {
-                    SaveTarget.LIBRARY -> Res.string.save_library
-                    SaveTarget.CUSTOM -> Res.string.save_custom
-                }
-                val selected = model.saveTarget == target
-                ControlRow(
-                    label = stringResource(label),
-                    modifier = Modifier.weight(1f).selectable(selected, role = Role.RadioButton) {
-                        model.saveTarget = target
+        SegmentedChoice(
+            options = saveTargets,
+            selected = model.saveTarget,
+            label = { target ->
+                stringResource(
+                    when (target) {
+                        SaveTarget.LIBRARY -> Res.string.save_library
+                        SaveTarget.CUSTOM -> Res.string.save_custom
                     },
-                ) { RadioButton(selected, onClick = null) }
-            }
-        }
+                )
+            },
+            onSelect = { model.saveTarget = it },
+        )
     }
     val name = model.nameOf(photo)
     if (model.isBatch) PatternField(model.namePattern, format, onChange = { model.namePattern = it })
@@ -566,10 +542,8 @@ private fun FilePanel(
             isError = name.isBlank(),
         )
         if (model.isBatch && photo.customName != null) {
-            IconButton(onClick = { model.rename(null) }) {
-                val label = stringResource(Res.string.use_pattern)
-                Icon(painterResource(Res.drawable.ic_close), label, Modifier.size(20.dp))
-            }
+            val label = stringResource(Res.string.use_pattern)
+            IconAction(Res.drawable.ic_close, label, onClick = { model.rename(null) })
         }
     }
 }
@@ -613,11 +587,7 @@ private fun PatternField(pattern: String, format: ImageFormat, onChange: (String
                     NamePart.FORMAT -> Res.string.format
                 },
             )
-            AssistChip(
-                onClick = { change(value.insert(part)) },
-                label = { Text(name) },
-                leadingIcon = { Icon(painterResource(Res.drawable.ic_add), null, Modifier.size(16.dp)) },
-            )
+            Chip(name, onClick = { change(value.insert(part)) }, icon = Res.drawable.ic_add)
         }
     }
 }

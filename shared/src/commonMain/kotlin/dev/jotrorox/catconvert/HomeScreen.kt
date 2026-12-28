@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -77,7 +76,7 @@ fun HomeScreen(model: ConverterViewModel, dark: Boolean) = Page {
     ) {
         val color = MaterialTheme.colorScheme.onPrimaryContainer
         if (opening != null) {
-            CircularProgressIndicator(Modifier.size(48.dp), color = color)
+            Spinner(Modifier.size(48.dp), color)
         } else {
             Icon(painterResource(Res.drawable.ic_upload), null, Modifier.size(48.dp), tint = color)
         }
