@@ -41,10 +41,12 @@ enum class SaveTarget { LIBRARY, CUSTOM }
 
 enum class SaveResult { SAVED, CANCELLED, FAILED }
 
-/** A photo from the system picker or another app. */
+/** A photo or video from the system picker or another app. */
 fun interface IncomingImage {
-    /** Copies the photo to the file [path] and returns its name. Throws when it can't be read. */
+    /** Copies it to the file [path] and returns its name. Throws when it can't be read. */
     suspend fun copyTo(path: String): String
+
+    val isVideo: Boolean get() = false
 }
 
 /** An image in memory. Its size already has the Exif rotation applied. */
@@ -58,19 +60,21 @@ class SourceImage(
     val isAnimated: Boolean,
 )
 
-/** An opened photo. The image itself stays in the file [path], so many can be open at once. */
+/** An opened photo or video. The file itself stays at [path], so many can be open at once. */
 data class Photo(
     val id: Int,
     /** Its place among the photos opened together, starting with 1. */
     val number: Int,
     val name: String,
     val path: String,
-    val fileSize: Int,
+    val fileSize: Long,
     val width: Int,
     val height: Int,
     val hasLocation: Boolean,
     val isAnimated: Boolean,
     val thumbnail: ImageBitmap,
+    /** Null for a photo. */
+    val video: VideoInfo? = null,
     /** The name the user gave it, without the extension. */
     val customName: String? = null,
     val edit: Edit = Edit(),
@@ -80,7 +84,7 @@ data class Photo(
     val originalName: String get() = name.substringBeforeLast('.')
 }
 
-/** One side of a comparison: the image file [bytes], shown with [edit] applied. */
+/** One side of a comparison: the image file [bytes], shown with [edit] applied. For a video, it is one of its pictures. */
 class Picture(
     val bytes: ByteArray,
     val edit: Edit,
@@ -89,25 +93,27 @@ class Picture(
     val preview: ImageBitmap,
     /** Null for a single image. */
     val animation: Animation?,
+    /** The size of the file that is saved, which is more than [bytes] when they are only a part of it. */
+    val fileSize: Long = bytes.size.toLong(),
+    val isEstimate: Boolean = false,
 ) {
     /** Decodes a part of it, shrunk like by [decodePreview]. Blocks, and throws when that fails. */
     fun decode(part: IntRect, maxSize: Int): ImageBitmap = decodePreview(bytes, edit.part(part), maxSize)
 }
 
-/** A converted photo in the file [path], ready to be saved or shared as [name]. */
+/** A converted photo or video in the file [path], ready to be saved or shared as [name]. */
 class OutputFile(
     val photoId: Int,
     val name: String,
     val sourceName: String,
     val path: String,
-    val size: Int,
+    val size: Long,
     val settings: ConvertSettings,
-) {
-    val format: ImageFormat get() = settings.format
-}
+)
 
 @Serializable
 data class ConvertSettings(
+    /** Of the image. A video that stays one is saved as MP4 instead. */
     val format: ImageFormat,
     /** 0 keeps the best quality, 100 gives the smallest file. */
     val compression: Int = 25,
@@ -127,8 +133,15 @@ data class ConvertSettings(
     val keepLocation: Boolean = false,
     val metadata: Map<MetadataTag, String> = emptyMap(),
     val edit: Edit = Edit(),
+    /** Null for a photo. */
+    val video: VideoSettings? = null,
 ) {
     val quality: Int get() = 100 - compression
+
+    /** Whether the result is a video, and not an image in the [format]. */
+    val writesVideo: Boolean get() = video?.output == VideoOutput.VIDEO
+    val extension: String get() = if (writesVideo) "mp4" else format.extension
+    val mimeType: String get() = if (writesVideo) "video/mp4" else format.mimeType
 }
 
 private const val MAX_PIXELS = 64_000_000L

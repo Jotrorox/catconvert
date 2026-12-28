@@ -345,7 +345,7 @@ private val iptcLocationKeys: Set<String> by lazy {
     ).map { it.string }.toSet()
 }
 
-private fun CGContextRef.toImageBitmap(width: Int, height: Int, opaque: Boolean): ImageBitmap {
+internal fun CGContextRef.toImageBitmap(width: Int, height: Int, opaque: Boolean): ImageBitmap {
     val rowBytes = CGBitmapContextGetBytesPerRow(this).toInt()
     val alpha = if (opaque) ColorAlphaType.OPAQUE else ColorAlphaType.PREMUL
     return Image.makeRaster(
@@ -356,7 +356,7 @@ private fun CGContextRef.toImageBitmap(width: Int, height: Int, opaque: Boolean)
 }
 
 /** Draws the image with [edit], which is meant for an image of size [original], into a bitmap of the new size. */
-private inline fun <T> CGImageRef.withEdit(
+internal inline fun <T> CGImageRef.withEdit(
     edit: Edit,
     original: IntSize,
     opaque: Boolean,
@@ -390,12 +390,12 @@ private inline fun <T> CGImageRef.withEdit(
     }
 }
 
-/** The metadata of the new file, as Image I/O expects it. */
-private fun CGImageSourceRef.outputMetadata(settings: ConvertSettings): Map<String, Any?> {
+/** The metadata of the new file, as Image I/O expects it. A picture from a video has no source to keep any of. */
+internal fun CGImageSourceRef?.outputMetadata(settings: ConvertSettings): Map<String, Any?> {
     val exif = mutableMapOf<Any?, Any?>()
     val tiff = mutableMapOf<Any?, Any?>()
     val result = mutableMapOf<String, Any?>()
-    if (settings.keepMetadata) {
+    if (settings.keepMetadata && this != null) {
         val original = properties()
         (original[kCGImagePropertyExifDictionary.string] as? Map<*, *>)?.let { exif.putAll(it) }
         (original[kCGImagePropertyTIFFDictionary.string] as? Map<*, *>)?.let { tiff.putAll(it) }
@@ -427,7 +427,7 @@ private fun CGImageSourceRef.outputMetadata(settings: ConvertSettings): Map<Stri
 }
 
 /** An sRGB bitmap with 8 bits per channel. Its pixels are premultiplied ARGB integers. */
-private inline fun <T> withContext(width: Int, height: Int, opaque: Boolean, block: (CGContextRef) -> T): T {
+internal inline fun <T> withContext(width: Int, height: Int, opaque: Boolean, block: (CGContextRef) -> T): T {
     val alpha = if (opaque) CGImageAlphaInfo.kCGImageAlphaNoneSkipFirst else CGImageAlphaInfo.kCGImageAlphaPremultipliedFirst
     val colorSpace = CGColorSpaceCreateWithName(kCGColorSpaceSRGB)
     val context = CGBitmapContextCreate(
@@ -453,7 +453,7 @@ private inline fun <T> withContext(width: Int, height: Int, opaque: Boolean, blo
     }
 }
 
-private fun CGContextRef.draw(image: CGImageRef, width: Int, height: Int) {
+internal fun CGContextRef.draw(image: CGImageRef, width: Int, height: Int) {
     CGContextSetInterpolationQuality(this, kCGInterpolationHigh)
     CGContextDrawImage(this, CGRectMake(0.0, 0.0, width.toDouble(), height.toDouble()), image)
 }
@@ -575,8 +575,10 @@ private class AnimationDecoder(bytes: ByteArray) : AutoCloseable {
 }
 
 /** Writes an animation with one of the codecs in codecs.h. */
-private class AnimationEncoder(settings: ConvertSettings, plays: Int, metadata: Map<String, Any?>) : AutoCloseable {
+internal class AnimationEncoder(settings: ConvertSettings, plays: Int, metadata: Map<String, Any?>) : AutoCloseable {
     private val writer: CPointer<cat_writer>
+    private val width = settings.width
+    private val height = settings.height
 
     init {
         memScoped {
@@ -594,6 +596,18 @@ private class AnimationEncoder(settings: ConvertSettings, plays: Int, metadata: 
 
     fun write(context: CGContextRef, duration: Int) = memScoped {
         checkCodec(cat_write_frame(writer, bitmap(context, isOpaque = false), duration))
+    }
+
+    /** Adds an opaque BGRA picture with the size of the animation. */
+    fun write(pixels: CPointer<UByteVar>, rowBytes: ULong, duration: Int) = memScoped {
+        val bitmap = alloc<cat_bitmap>()
+        bitmap.pixels = pixels
+        bitmap.width = width
+        bitmap.height = height
+        bitmap.row_bytes = rowBytes
+        bitmap.order = CAT_BGRA
+        bitmap.opaque = true
+        checkCodec(cat_write_frame(writer, bitmap.ptr, duration))
     }
 
     fun finish(): ByteArray = memScoped { receiveFile { file, size -> cat_finish_writer(writer, file, size) } }
@@ -649,7 +663,7 @@ private fun pngChunk(type: String, content: ByteArray): ByteArray {
     return bytes(content.size) + body + bytes(checksum.toInt())
 }
 
-private fun CGContextRef.encode(format: ImageFormat, properties: Map<String, Any?>): ByteArray {
+internal fun CGContextRef.encode(format: ImageFormat, properties: Map<String, Any?>): ByteArray {
     val output = NSMutableData()
     val data = CFBridgingRetain(output)
     val type = CFBridgingRetain(format.typeIdentifier)

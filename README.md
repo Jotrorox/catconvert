@@ -2,22 +2,23 @@
 
 # CatConvert
 
-An offline photo converter for your phone. Nothing leaves your device.
+An offline photo and video converter for your phone. Nothing leaves your device.
 
 This branch is the CatConvert app for Android and iOS, built with Kotlin and
 [Compose Multiplatform](https://kotlinlang.org/compose-multiplatform/). It
 converts, resizes, crops (freely or to 1:1, 9:16 or 16:9), rotates and mirrors
 photos, one or many at a time. Photos can be picked in the app or shared to it
 from another one, and the results saved or shared. Keeping the original metadata
-leaves out the location unless you ask for it. The desktop app, which also
-converts video and audio, lives on
+leaves out the location unless you ask for it. Videos can be converted too, see
+below. The desktop app, which also converts audio and more kinds of video, lives on
 [`main`](https://github.com/Jotrorox/catconvert/tree/main).
 
 Tap the preview to compare original and result in full screen, at up to 400 %.
 Batches are named by a pattern such as `{name}-{number}`, put together by tapping
 its parts. The history keeps copies of results and originals inside the app, up to
 500 MB, so they can be opened, shared and converted again; removing an entry
-deletes its copies.
+deletes its copies. Files of more than 100 MB are not kept, so that one video
+doesn't push out everything else.
 
 It writes the same formats on every device, except for HEIC on some Android
 devices. Where the system has no encoder for one of the others, or only on some
@@ -49,6 +50,25 @@ pictures for at least 20 ms, so faster animations lose some of theirs.
 HEIC uses H.265 (HEVC), which is covered by patents. CatConvert therefore ships no
 HEVC encoder or decoder and leaves both to the system. Keep it that way when
 updating libheif: `codecs/CMakeLists.txt` turns its HEVC libraries off.
+
+## Videos
+
+A video becomes one of these, trimmed, resized, cropped, rotated or mirrored:
+
+- an MP4 file with H.264 or H.265, with or without its sound
+- a GIF, WEBP or JPEG XL animation
+- a photo of a single picture, in any of the formats above
+
+The system does the work, with Media3 Transformer on Android and AVFoundation on
+iOS, so it also decides what can be opened: iOS reads neither MKV nor WebM. H.265 is
+only offered on Android devices with an encoder for it. HDR videos get normal colors.
+Videos are converted one at a time, and read from their file, never as a whole into
+memory. The preview converts only about a second and estimates the size from that.
+
+Conversions of videos and batches go on after leaving the app. Android shows their
+progress in a notification. iOS 26 and newer can show it as well; older versions
+give the app about half a minute. When iOS interrupts a video, the app starts that
+one over once it is open again.
 
 ## Setup
 
@@ -84,7 +104,7 @@ builds the Kotlin framework itself.
 
 ```
 shared/      # Compose UI and logic for both apps; androidMain and iosMain
-             # hold the image codecs, photo pickers and saving
+             # hold the image codecs, video conversion, pickers and saving
 codecs/      # The built-in image codecs: pinned libraries (CMakeLists.txt) behind
              # one C interface, for Android and iOS
 androidApp/  # Android entry point, manifest and icon

@@ -36,13 +36,15 @@ import dev.jotrorox.catconvert.resources.error_convert_some
 import dev.jotrorox.catconvert.resources.error_open
 import dev.jotrorox.catconvert.resources.error_open_some
 import dev.jotrorox.catconvert.resources.error_save
+import dev.jotrorox.catconvert.resources.videos_left_out
 import org.jetbrains.compose.resources.getString
 
 @Composable
 @Preview
 fun App(inbox: Inbox = remember { Inbox() }) {
     val storage = rememberStorage()
-    val model = viewModel { ConverterViewModel(storage) }
+    val device = rememberDevice()
+    val model = viewModel { ConverterViewModel(storage, device) }
     LaunchedEffect(inbox) { for (images in inbox.images) model.open(images) }
     SendExports(model)
 
@@ -54,6 +56,7 @@ fun App(inbox: Inbox = remember { Inbox() }) {
             val text = when (model.message ?: return@LaunchedEffect) {
                 Message.OPEN_FAILED -> Res.string.error_open
                 Message.SOME_OPEN_FAILED -> Res.string.error_open_some
+                Message.VIDEOS_LEFT_OUT -> Res.string.videos_left_out
                 Message.CONVERT_FAILED -> Res.string.error_convert
                 Message.SOME_CONVERT_FAILED -> Res.string.error_convert_some
                 Message.SAVE_FAILED -> Res.string.error_save
@@ -145,11 +148,13 @@ private fun SendExports(model: ConverterViewModel) {
     val share = rememberImageSharer()
     LaunchedEffect(export) {
         if (export == null || !model.claim(export)) return@LaunchedEffect
-        if (export.target == null) {
-            share(export.files)
-            model.onShared()
-        } else {
-            save(export.target)
+        when (export.target) {
+            null -> {
+                share(export.files)
+                model.onShared()
+            }
+            SaveTarget.CUSTOM -> save()
+            SaveTarget.LIBRARY -> Unit // The model does it, as the user may have left the app.
         }
     }
 }

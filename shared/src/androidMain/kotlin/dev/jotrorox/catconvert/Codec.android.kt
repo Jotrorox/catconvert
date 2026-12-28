@@ -71,7 +71,7 @@ private fun sampleSize(size: IntSize, edit: Edit, maxSize: Int): Int {
 }
 
 /** This shrunk copy of an image of size [original] with [edit] applied. */
-private fun Bitmap.preview(original: IntSize, edit: Edit): ImageBitmap =
+internal fun Bitmap.preview(original: IntSize, edit: Edit): ImageBitmap =
     edited(edit.scaled(original, IntSize(width, height))).asImageBitmap()
 
 /** Opens a file that has several pictures. Returns null for all others. */
@@ -122,20 +122,7 @@ actual fun encodeImage(source: SourceImage, settings: ConvertSettings, checkCanc
 
 private fun encodeAnimation(source: SourceImage, settings: ConvertSettings, checkCancelled: () -> Unit): ByteArray =
     AnimationDecoder(source.bytes).use { decoder ->
-        AnimationEncoder(
-            format = when (settings.format) {
-                ImageFormat.GIF -> Codecs.GIF
-                ImageFormat.WEBP -> Codecs.WEBP
-                ImageFormat.JXL -> Codecs.JXL
-                else -> throw IOException("${settings.format} has no animations")
-            },
-            width = settings.width,
-            height = settings.height,
-            plays = decoder.plays,
-            quality = settings.quality,
-            lossless = settings.lossless && settings.format in losslessFormats,
-            exif = if (settings.format.hasMetadata) exifData(metadata(source, settings)) else null,
-        ).use { encoder ->
+        newAnimationEncoder(settings, decoder.plays, animationExif(settings, source)).use { encoder ->
             val bitmap = decoder.newBitmap(1)
             while (true) {
                 checkCancelled()
@@ -147,6 +134,26 @@ private fun encodeAnimation(source: SourceImage, settings: ConvertSettings, chec
         }
     }
 
+/** With the size and format of [settings]. No [plays] means that it never stops. */
+internal fun newAnimationEncoder(settings: ConvertSettings, plays: Int, exif: ByteArray?) = AnimationEncoder(
+    format = when (settings.format) {
+        ImageFormat.GIF -> Codecs.GIF
+        ImageFormat.WEBP -> Codecs.WEBP
+        ImageFormat.JXL -> Codecs.JXL
+        else -> throw IOException("${settings.format} has no animations")
+    },
+    width = settings.width,
+    height = settings.height,
+    plays = plays,
+    quality = settings.quality,
+    lossless = settings.lossless && settings.format in losslessFormats,
+    exif = exif,
+)
+
+/** The metadata of a new animation. One made from a video has no [source] to keep any of. */
+internal fun animationExif(settings: ConvertSettings, source: SourceImage? = null): ByteArray? =
+    if (settings.format.hasMetadata) exifData(metadata(source, settings)) else null
+
 /** Turns, mirrors, crops and scales the bitmap. */
 private fun Bitmap.convert(settings: ConvertSettings, checkCancelled: () -> Unit): Bitmap {
     val edited = edited(settings.edit)
@@ -154,7 +161,7 @@ private fun Bitmap.convert(settings: ConvertSettings, checkCancelled: () -> Unit
     return scale(edited, settings, checkCancelled)
 }
 
-private fun Bitmap.compress(format: Bitmap.CompressFormat, quality: Int): ByteArray {
+internal fun Bitmap.compress(format: Bitmap.CompressFormat, quality: Int): ByteArray {
     val output = ByteArrayOutputStream()
     if (!compress(format, quality, output)) throw IOException("Can't encode $format")
     return output.toByteArray()
@@ -190,7 +197,7 @@ private fun exifData(tags: Map<String, String>): ByteArray? {
         .jpegMetadata(EXIF_HEADER)
 }
 
-private fun Bitmap.toSrgb(): Bitmap {
+internal fun Bitmap.toSrgb(): Bitmap {
     if (config == Bitmap.Config.ARGB_8888 && colorSpace?.isSrgb != false) return this
     val result = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
     result.setHasAlpha(hasAlpha())
@@ -328,8 +335,8 @@ private fun readExif(bytes: ByteArray): ExifInterface {
 }
 
 /** The Exif tags of the new file. */
-private fun metadata(source: SourceImage, settings: ConvertSettings): Map<String, String> = buildMap {
-    if (settings.keepMetadata) {
+private fun metadata(source: SourceImage?, settings: ConvertSettings): Map<String, String> = buildMap {
+    if (settings.keepMetadata && source != null) {
         val exif = readExif(source.bytes)
         val kept = if (settings.keepLocation) KEPT_TAGS + LOCATION_TAGS else KEPT_TAGS
         for (tag in kept) exif.getAttribute(tag)?.let { put(tag, it) }

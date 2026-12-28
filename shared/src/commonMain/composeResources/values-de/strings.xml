@@ -1,13 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">CatConvert</string>
-    <string name="tagline">Bilder direkt auf dem Handy konvertieren.\nNichts verlässt dein Gerät.</string>
+    <string name="tagline">Fotos und Videos direkt auf dem Handy konvertieren.\nNichts verlässt dein Gerät.</string>
     <string name="nav_settings">Einstellungen</string>
     <string name="nav_home">Start</string>
     <string name="nav_history">Verlauf</string>
-    <string name="pick_image">Bilder auswählen</string>
+    <string name="pick_image">Fotos oder Videos auswählen</string>
     <string name="tip_title">Tipp</string>
-    <string name="tip_text">Tipp auf die Vorschau, um hineinzuzoomen und zu sehen, was die Kompression mit deinem Foto macht.</string>
+    <string name="tip_text">Tipp auf die Vorschau, um hineinzuzoomen und zu sehen, was die Kompression mit deinem Foto oder Video macht.</string>
     <string name="close">Schließen</string>
     <string name="original">Original</string>
     <string name="result">Ergebnis</string>
@@ -53,9 +53,9 @@
     <string name="version">Version</string>
     <string name="licenses">Open-Source-Lizenzen</string>
     <string name="licenses_hint">Die Schriften und die Bibliotheken, die einige der Dateitypen lesen und schreiben.</string>
-    <string name="error_open">Dieses Bild lässt sich nicht öffnen.</string>
+    <string name="error_open">Diese Datei lässt sich nicht öffnen.</string>
     <string name="error_convert">Das Konvertieren hat nicht geklappt. Versuch eine kleinere Größe oder einen anderen Dateityp.</string>
-    <string name="error_save">Das Bild konnte nicht gespeichert werden.</string>
+    <string name="error_save">Die Datei konnte nicht gespeichert werden.</string>
     <string name="history_empty">Noch nichts gespeichert</string>
     <string name="opening">%1$d von %2$d wird geöffnet</string>
     <string name="crop">Zuschneiden und drehen</string>
@@ -84,7 +84,7 @@
     <string name="appearance_system">System</string>
     <string name="appearance_light">Hell</string>
     <string name="appearance_dark">Dunkel</string>
-    <string name="error_open_some">Einige der Bilder lassen sich nicht öffnen.</string>
+    <string name="error_open_some">Einige der Dateien lassen sich nicht öffnen.</string>
     <string name="error_convert_some">Einige Bilder konnten nicht konvertiert werden. Sie sind noch geöffnet.</string>
     <string name="animation_lost">%1$s-Dateien können nicht animiert sein. Nur das erste Bild wird gespeichert.</string>
     <string name="no_metadata">%1$s-Dateien haben keinen Platz für Metadaten.</string>
@@ -94,11 +94,27 @@
     <string name="zoom_fit">Einpassen</string>
     <string name="open">Öffnen</string>
     <string name="convert_again">Neu konvertieren</string>
-    <string name="history_hint">CatConvert behält Kopien dieser Bilder und ihrer Originale, damit du sie wieder verwenden kannst. Sie belegen %1$s und werden mit ihrem Eintrag gelöscht.</string>
+    <string name="history_hint">CatConvert behält Kopien dieser Dateien und ihrer Originale, damit du sie wieder verwenden kannst, außer sie sind größer als 100 MB. Sie belegen %1$s und werden mit ihrem Eintrag gelöscht.</string>
     <string name="name_pattern">Muster</string>
     <string name="this_image">Dieses Bild</string>
     <string name="use_pattern">Muster verwenden</string>
     <string name="part_name">Originalname</string>
     <string name="part_number">Nummer</string>
     <string name="part_date">Datum</string>
+    <string name="videos_left_out">Videos werden einzeln konvertiert, daher wurden nicht alle Dateien geöffnet.</string>
+    <string name="output_video">Video</string>
+    <string name="output_animation">Animation</string>
+    <string name="output_photo">Foto</string>
+    <string name="position">Bild bei</string>
+    <string name="trim_start">Anfang</string>
+    <string name="trim_end">Ende</string>
+    <string name="trim_duration">Länge</string>
+    <string name="mute">Ton entfernen</string>
+    <string name="hdr_lost">Das ist ein HDR-Video. Das Ergebnis hat normale Farben.</string>
+    <string name="error_too_large">Diese Animation würde zu groß. Wähl einen kürzeren Ausschnitt, eine kleinere Größe oder weniger Bilder pro Sekunde.</string>
+    <string name="frame_rate">Bildrate</string>
+    <string name="frame_rate_value">%1$d Bilder pro Sekunde</string>
+    <string name="codec_h264">läuft überall</string>
+    <string name="codec_hevc">kleinere Dateien</string>
+    <string name="location_removed_video">Der Aufnahmeort dieses Videos wird entfernt.</string>
 </resources>

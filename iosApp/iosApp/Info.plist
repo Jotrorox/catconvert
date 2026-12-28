@@ -5,6 +5,10 @@
 <dict>
 	<key>AppGroup</key>
 	<string>$(APP_GROUP)</string>
+	<key>BGTaskSchedulerPermittedIdentifiers</key>
+	<array>
+		<string>$(PRODUCT_BUNDLE_IDENTIFIER).convert.*</string>
+	</array>
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
 	<key>CFBundleLocalizations</key>
@@ -24,6 +28,6 @@
 		</dict>
 	</array>
 	<key>NSPhotoLibraryAddUsageDescription</key>
-	<string>CatConvert saves converted images to your photo library.</string>
+	<string>CatConvert saves converted images and videos to your photo library.</string>
 </dict>
 </plist>

@@ -9,6 +9,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.uikit.LocalUIViewController
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
+import kotlin.coroutines.suspendCoroutine
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.useContents
 import kotlinx.coroutines.Dispatchers
@@ -23,7 +24,9 @@ import platform.Foundation.NSData
 import platform.Foundation.NSDate
 import platform.Foundation.NSDateFormatter
 import platform.Foundation.NSFileManager
+import platform.Foundation.NSFileSize
 import platform.Foundation.NSItemProvider
+import platform.Foundation.NSNumber
 import platform.Foundation.NSSearchPathForDirectoriesInDomains
 import platform.Foundation.NSTemporaryDirectory
 import platform.Foundation.NSURL
@@ -37,6 +40,7 @@ import platform.Photos.PHAccessLevelAddOnly
 import platform.Photos.PHAssetCreationRequest
 import platform.Photos.PHAssetResourceCreationOptions
 import platform.Photos.PHAssetResourceTypePhoto
+import platform.Photos.PHAssetResourceTypeVideo
 import platform.Photos.PHAuthorizationStatusAuthorized
 import platform.Photos.PHAuthorizationStatusLimited
 import platform.Photos.PHPhotoLibrary
@@ -52,9 +56,10 @@ import platform.UIKit.UIDocumentPickerDelegateProtocol
 import platform.UIKit.UIDocumentPickerViewController
 import platform.UIKit.UIUserInterfaceStyle
 import platform.UIKit.popoverPresentationController
+import platform.UniformTypeIdentifiers.UTType
+import platform.UniformTypeIdentifiers.UTTypeMovie
+import platform.UniformTypeIdentifiers.conformsToType
 import platform.darwin.NSObject
-import platform.darwin.dispatch_async
-import platform.darwin.dispatch_get_main_queue
 
 actual val saveTargets: List<SaveTarget> = SaveTarget.entries
 
@@ -62,10 +67,10 @@ actual fun formatTime(pattern: String, epochMillis: Long): String =
     NSDateFormatter().apply { dateFormat = pattern }
         .stringFromDate(NSDate.dateWithTimeIntervalSince1970(epochMillis / 1000.0))
 
-actual fun formatFileSize(bytes: Int): String =
-    NSByteCountFormatter.stringFromByteCount(bytes.toLong(), NSByteCountFormatterCountStyleFile)
+actual fun formatFileSize(bytes: Long): String =
+    NSByteCountFormatter.stringFromByteCount(bytes, NSByteCountFormatterCountStyleFile)
 
-private val files get() = NSFileManager.defaultManager
+internal val files get() = NSFileManager.defaultManager
 
 /** Emptied when it is first used after the app starts. */
 private val temporaryFolder: String by lazy {
@@ -111,6 +116,14 @@ actual fun writeFile(path: String, bytes: ByteArray) {
     if (!bytes.toNSData().writeToFile(path, atomically = true)) throw FileException("Can't write $path")
 }
 
+actual fun fileSize(path: String): Long =
+    (files.attributesOfItemAtPath(path, error = null)?.get(NSFileSize) as? NSNumber)?.longLongValue
+        ?: throw FileException("Can't read $path")
+
+actual fun copyFile(from: String, to: String) {
+    if (!files.copyItemAtPath(from, toPath = to, error = null)) throw FileException("Can't copy $from to $to")
+}
+
 actual fun moveFile(from: String, to: String) {
     createFolder(to.substringBeforeLast('/'))
     if (!files.moveItemAtPath(from, toPath = to, error = null)) throw FileException("Can't move $from to $to")
@@ -144,17 +157,28 @@ fun Inbox.receiveShared() {
 }
 
 private class SharedImage(private val folder: String) : IncomingImage {
+    private val name = files.contentsOfDirectoryAtPath(folder, error = null)?.firstOrNull() as? String
+
+    override val isVideo: Boolean =
+        name?.let { UTType.typeWithFilenameExtension(it.substringAfterLast('.')) }?.conformsToType(UTTypeMovie) == true
+
     override suspend fun copyTo(path: String): String = withContext(Dispatchers.Default) {
-        val name = files.contentsOfDirectoryAtPath(folder, error = null)?.firstOrNull() as? String
-            ?: throw FileException("The photo could not be shared")
+        name ?: throw FileException("The file could not be shared")
         if (!files.moveItemAtPath("$folder/$name", toPath = path, error = null)) throw FileException("Can't move $name")
         name
     }
 }
 
+private const val IMAGE = "public.image"
+private const val VIDEO = "public.movie"
+
 private class ProvidedImage(private val provider: NSItemProvider) : IncomingImage {
+    // A live photo is both, and the photo is what matters.
+    override val isVideo: Boolean =
+        !provider.hasItemConformingToTypeIdentifier(IMAGE) && provider.hasItemConformingToTypeIdentifier(VIDEO)
+
     override suspend fun copyTo(path: String): String = suspendCancellableCoroutine { continuation ->
-        val progress = provider.loadFileRepresentationForTypeIdentifier("public.image") { url, _ ->
+        val progress = provider.loadFileRepresentationForTypeIdentifier(if (isVideo) VIDEO else IMAGE) { url, _ ->
             // The file is gone when this block returns.
             val copied = url?.path?.let { files.copyItemAtPath(it, toPath = path, error = null) } ?: false
             if (copied) {
@@ -162,7 +186,7 @@ private class ProvidedImage(private val provider: NSItemProvider) : IncomingImag
                 val extension = url.pathExtension.orEmpty()
                 continuation.resume(if (name == null) url.lastPathComponent ?: "image" else "$name.$extension")
             } else {
-                continuation.resumeWithException(FileException("Can't read the photo"))
+                continuation.resumeWithException(FileException("Can't read the file"))
             }
         }
         continuation.invokeOnCancellation { progress.cancel() }
@@ -177,10 +201,10 @@ actual fun rememberImagePicker(onPicked: (List<IncomingImage>) -> Unit): () -> U
     val delegate = remember { PickerDelegate { currentOnPicked.value(it) } }
     return {
         val configuration = PHPickerConfiguration().apply {
-            filter = PHPickerFilter.imagesFilter
+            filter = PHPickerFilter.anyFilterMatchingSubfilters(listOf(PHPickerFilter.imagesFilter, PHPickerFilter.videosFilter))
             selectionLimit = MAX_PICKED
             selection = PHPickerConfigurationSelectionOrdered
-            // Hand over the original file instead of a JPG copy.
+            // Hand over the original file instead of a JPG or H.264 copy.
             preferredAssetRepresentationMode = PHPickerConfigurationAssetRepresentationModeCurrent
         }
         val picker = PHPickerViewController(configuration)
@@ -204,19 +228,14 @@ private class PickerDelegate(private val onPicked: (List<IncomingImage>) -> Unit
 actual fun rememberImageSaver(
     files: List<OutputFile>,
     onResult: (SaveResult) -> Unit,
-): (SaveTarget) -> Unit {
+): () -> Unit {
     val controller = LocalUIViewController.current
     val currentOnResult = rememberUpdatedState(onResult)
     val delegate = remember { ExportDelegate { currentOnResult.value(it) } }
-    return { target ->
-        when (target) {
-            SaveTarget.LIBRARY -> saveToPhotos(files) { currentOnResult.value(it) }
-            SaveTarget.CUSTOM -> {
-                val picker = UIDocumentPickerViewController(forExportingURLs = files.map { it.url }, asCopy = true)
-                picker.delegate = delegate
-                controller.presentViewController(picker, animated = true, completion = null)
-            }
-        }
+    return {
+        val picker = UIDocumentPickerViewController(forExportingURLs = files.map { it.url }, asCopy = true)
+        picker.delegate = delegate
+        controller.presentViewController(picker, animated = true, completion = null)
     }
 }
 
@@ -247,26 +266,23 @@ private class ExportDelegate(private val onResult: (SaveResult) -> Unit) :
     override fun documentPickerWasCancelled(controller: UIDocumentPickerViewController) = onResult(SaveResult.CANCELLED)
 }
 
-private fun saveToPhotos(files: List<OutputFile>, onResult: (SaveResult) -> Unit) {
-    fun finish(saved: Boolean) = dispatch_async(dispatch_get_main_queue()) {
-        onResult(if (saved) SaveResult.SAVED else SaveResult.FAILED)
-    }
+internal suspend fun saveToPhotos(files: List<OutputFile>): Boolean = suspendCoroutine { continuation ->
     PHPhotoLibrary.requestAuthorizationForAccessLevel(PHAccessLevelAddOnly) { status ->
         if (status != PHAuthorizationStatusAuthorized && status != PHAuthorizationStatusLimited) {
-            finish(false)
+            continuation.resume(false)
             return@requestAuthorizationForAccessLevel
         }
         PHPhotoLibrary.sharedPhotoLibrary().performChanges(
             changeBlock = {
                 for (file in files) {
                     PHAssetCreationRequest.creationRequestForAsset().addResourceWithType(
-                        PHAssetResourceTypePhoto,
+                        if (file.settings.writesVideo) PHAssetResourceTypeVideo else PHAssetResourceTypePhoto,
                         fileURL = file.url,
                         options = PHAssetResourceCreationOptions().apply { originalFilename = file.name },
                     )
                 }
             },
-            completionHandler = { saved, _ -> finish(saved) },
+            completionHandler = { saved, _ -> continuation.resume(saved) },
         )
     }
 }

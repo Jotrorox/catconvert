@@ -1,7 +1,7 @@
 import UIKit
 import UniformTypeIdentifiers
 
-/// Copies shared photos to the App Group and opens CatConvert, which takes them from there
+/// Copies shared photos and videos to the App Group and opens CatConvert, which takes them from there
 /// (Inbox.receiveShared in Platform.ios.kt). Converting them here would exceed an extension's memory limit.
 final class ShareViewController: UIViewController {
     override func viewDidLoad() {
@@ -17,7 +17,7 @@ final class ShareViewController: UIViewController {
 
         let photos = (extensionContext?.inputItems as? [NSExtensionItem] ?? [])
             .flatMap { $0.attachments ?? [] }
-            .filter { $0.hasItemConformingToTypeIdentifier(UTType.image.identifier) }
+            .filter { type(of: $0) != nil }
         Task {
             do {
                 try await handOver(photos)
@@ -52,9 +52,15 @@ final class ShareViewController: UIViewController {
         try files.moveItem(at: share, to: shared.appendingPathComponent(name))
     }
 
+    /// A live photo is both, and the photo is what matters.
+    private func type(of photo: NSItemProvider) -> String? {
+        [UTType.image.identifier, UTType.movie.identifier].first(where: photo.hasItemConformingToTypeIdentifier)
+    }
+
     private func copy(_ photo: NSItemProvider, to folder: URL) async {
+        guard let type = type(of: photo) else { return }
         await withCheckedContinuation { continuation in
-            _ = photo.loadFileRepresentation(forTypeIdentifier: UTType.image.identifier) { file, _ in
+            _ = photo.loadFileRepresentation(forTypeIdentifier: type) { file, _ in
                 // The file is gone when this block returns.
                 if let file {
                     try? FileManager.default.copyItem(at: file, to: folder.appendingPathComponent(file.lastPathComponent))

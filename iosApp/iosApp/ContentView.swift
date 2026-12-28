@@ -5,7 +5,7 @@ struct ComposeView: UIViewControllerRepresentable {
     let inbox: Inbox
 
     func makeUIViewController(context: Context) -> UIViewController {
-        MainViewControllerKt.MainViewController(inbox: inbox)
+        MainViewControllerKt.MainViewController(inbox: inbox, longWork: ContinuedWork.shared)
     }
 
     func updateUIViewController(_ uiViewController: UIViewController, context: Context) {}

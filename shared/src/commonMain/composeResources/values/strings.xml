@@ -1,13 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">CatConvert</string>
-    <string name="tagline">Convert photos on your phone.\nNothing leaves your device.</string>
+    <string name="tagline">Convert photos and videos on your phone.\nNothing leaves your device.</string>
     <string name="nav_settings">Settings</string>
     <string name="nav_home">Home</string>
     <string name="nav_history">History</string>
-    <string name="pick_image">Choose images</string>
+    <string name="pick_image">Choose photos or videos</string>
     <string name="tip_title">Tip</string>
-    <string name="tip_text">Tap the preview to zoom in and see what the compression does to your photo.</string>
+    <string name="tip_text">Tap the preview to zoom in and see what the compression does to your photo or video.</string>
     <string name="close">Close</string>
     <string name="original">Original</string>
     <string name="result">Result</string>
@@ -53,9 +53,9 @@
     <string name="version">Version</string>
     <string name="licenses">Open-source licenses</string>
     <string name="licenses_hint">The fonts, and the libraries that read and write some of the file types.</string>
-    <string name="error_open">This image can’t be opened.</string>
+    <string name="error_open">This file can’t be opened.</string>
     <string name="error_convert">The conversion failed. Try a smaller size or another file type.</string>
-    <string name="error_save">The image could not be saved.</string>
+    <string name="error_save">The file could not be saved.</string>
     <string name="history_empty">Nothing saved yet</string>
     <string name="opening">Opening %1$d of %2$d</string>
     <string name="crop">Crop and rotate</string>
@@ -84,7 +84,7 @@
     <string name="appearance_system">System</string>
     <string name="appearance_light">Light</string>
     <string name="appearance_dark">Dark</string>
-    <string name="error_open_some">Some of the images can’t be opened.</string>
+    <string name="error_open_some">Some of the files can’t be opened.</string>
     <string name="error_convert_some">Some images could not be converted. They are still open.</string>
     <string name="animation_lost">%1$s files can’t be animated. Only the first picture is saved.</string>
     <string name="no_metadata">%1$s files have no room for metadata.</string>
@@ -94,11 +94,27 @@
     <string name="zoom_fit">Fit</string>
     <string name="open">Open</string>
     <string name="convert_again">Convert again</string>
-    <string name="history_hint">CatConvert keeps copies of these images and their originals so you can use them again. They take up %1$s and are deleted along with their entry.</string>
+    <string name="history_hint">CatConvert keeps copies of these files and their originals so you can use them again, unless they are larger than 100 MB. They take up %1$s and are deleted along with their entry.</string>
     <string name="name_pattern">Pattern</string>
     <string name="this_image">This image</string>
     <string name="use_pattern">Use the pattern</string>
     <string name="part_name">Original name</string>
     <string name="part_number">Number</string>
     <string name="part_date">Date</string>
+    <string name="videos_left_out">Videos are converted one at a time, so not all of the files were opened.</string>
+    <string name="output_video">Video</string>
+    <string name="output_animation">Animation</string>
+    <string name="output_photo">Photo</string>
+    <string name="position">Picture at</string>
+    <string name="trim_start">Start</string>
+    <string name="trim_end">End</string>
+    <string name="trim_duration">Length</string>
+    <string name="mute">Remove the sound</string>
+    <string name="hdr_lost">This is an HDR video. The result has normal colors.</string>
+    <string name="error_too_large">This animation would be too large. Choose a shorter part, a smaller size or fewer pictures per second.</string>
+    <string name="frame_rate">Frame rate</string>
+    <string name="frame_rate_value">%1$d pictures per second</string>
+    <string name="codec_h264">plays everywhere</string>
+    <string name="codec_hevc">smaller files</string>
+    <string name="location_removed_video">The location where this video was taken will be removed.</string>
 </resources>

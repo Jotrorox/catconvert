@@ -63,6 +63,6 @@ class ResampleTest {
 
     @Test
     fun outputNameIsSafe() {
-        assertEquals("a_b_c.webp", outputName(" a/b:c ", ImageFormat.WEBP))
+        assertEquals("a_b_c.webp", outputName(" a/b:c ", ImageFormat.WEBP.extension))
     }
 }

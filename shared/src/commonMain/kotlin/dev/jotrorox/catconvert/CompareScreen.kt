@@ -126,7 +126,7 @@ private typealias Decode = suspend (picture: Picture, part: IntRect, maxSize: In
 private fun CompareColumn(
     title: String,
     original: Picture?,
-    originalSize: Int?,
+    originalSize: Long?,
     result: Picture?,
     isConverting: Boolean,
     decode: Decode,

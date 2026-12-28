@@ -50,7 +50,7 @@ actual val saveTargets: List<SaveTarget> =
 actual fun formatTime(pattern: String, epochMillis: Long): String =
     SimpleDateFormat(pattern, Locale.getDefault()).format(Date(epochMillis))
 
-actual fun formatFileSize(bytes: Int): String = when {
+actual fun formatFileSize(bytes: Long): String = when {
     bytes < 1_000 -> "$bytes B"
     bytes < 1_000_000 -> "${bytes / 1_000} kB"
     else -> String.format(Locale.getDefault(), "%.1f MB", bytes / 1_000_000.0)
@@ -106,6 +106,13 @@ actual fun readFile(path: String): ByteArray = File(path).readBytes()
 
 actual fun writeFile(path: String, bytes: ByteArray) = File(path).writeBytes(bytes)
 
+actual fun fileSize(path: String): Long =
+    File(path).length().also { if (it == 0L) throw IOException("Can't read $path") }
+
+actual fun copyFile(from: String, to: String) {
+    File(from).copyTo(File(to))
+}
+
 actual fun moveFile(from: String, to: String) {
     val target = File(to)
     target.parentFile?.mkdirs()
@@ -119,9 +126,11 @@ actual fun deleteFolder(path: String) {
 actual fun listFolder(path: String): List<String> = File(path).list().orEmpty().toList()
 
 private class UriImage(private val context: Context, private val uri: Uri) : IncomingImage {
+    override val isVideo: Boolean = context.contentResolver.getType(uri).orEmpty().startsWith("video/")
+
     override suspend fun copyTo(path: String): String = withContext(Dispatchers.IO) {
         // Another app could otherwise make this one open its own private files.
-        if (uri.scheme != ContentResolver.SCHEME_CONTENT) throw IOException("Not a shared photo: $uri")
+        if (uri.scheme != ContentResolver.SCHEME_CONTENT) throw IOException("Not a shared file: $uri")
         val resolver = context.contentResolver
         val input = resolver.openInputStream(uri) ?: throw IOException("No data in $uri")
         input.use { from -> File(path).outputStream().use { from.copyTo(it) } }
@@ -131,7 +140,7 @@ private class UriImage(private val context: Context, private val uri: Uri) : Inc
     }
 }
 
-/** Opens the photos of a share from another app. Other intents are ignored. */
+/** Opens the photos and videos of a share from another app. Other intents are ignored. */
 fun Inbox.receive(context: Context, intent: Intent) {
     val uris = when (intent.action) {
         Intent.ACTION_SEND -> listOfNotNull(
@@ -151,14 +160,14 @@ actual fun rememberImagePicker(onPicked: (List<IncomingImage>) -> Unit): () -> U
     val launcher = rememberLauncherForActivityResult(PickMultipleVisualMedia()) { uris ->
         currentOnPicked(uris.map { UriImage(context, it) })
     }
-    return { launcher.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly)) }
+    return { launcher.launch(PickVisualMediaRequest(PickVisualMedia.ImageAndVideo)) }
 }
 
 @Composable
 actual fun rememberImageSaver(
     files: List<OutputFile>,
     onResult: (SaveResult) -> Unit,
-): (SaveTarget) -> Unit {
+): () -> Unit {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val currentFiles by rememberUpdatedState(files)
@@ -175,20 +184,16 @@ actual fun rememberImageSaver(
     }
 
     // The file name already has its extension, so any image type will do here.
-    val fileLauncher = rememberLauncherForActivityResult(CreateDocument("image/*")) { uri ->
+    val type = if (files.singleOrNull()?.settings?.writesVideo == true) "video/mp4" else "image/*"
+    val fileLauncher = rememberLauncherForActivityResult(CreateDocument(type)) { uri ->
         if (uri == null) currentOnResult(SaveResult.CANCELLED) else save { context.write(uri, it.single()) }
     }
     val folderLauncher = rememberLauncherForActivityResult(OpenDocumentTree()) { uri ->
         if (uri == null) currentOnResult(SaveResult.CANCELLED) else save { context.saveToFolder(uri, it) }
     }
-    return { target ->
+    return {
         val name = currentFiles.singleOrNull()?.name
-        when {
-            target == SaveTarget.LIBRARY && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q ->
-                save { context.saveToPictures(it) }
-            name != null -> fileLauncher.launch(name)
-            else -> folderLauncher.launch(null)
-        }
+        if (name != null) fileLauncher.launch(name) else folderLauncher.launch(null)
     }
 }
 
@@ -197,7 +202,7 @@ actual fun rememberImageSharer(): (List<OutputFile>) -> Unit {
     val context = LocalContext.current
     return { files ->
         val uris = files.map { FileProvider.getUriForFile(context, "${context.packageName}.files", File(it.path)) }
-        val intent = ShareCompat.IntentBuilder(context).setType(files.first().format.mimeType)
+        val intent = ShareCompat.IntentBuilder(context).setType(files.first().settings.mimeType)
         for (uri in uris) intent.addStream(uri)
         intent.startChooser()
     }
@@ -216,7 +221,7 @@ actual fun SystemTheme(darkMode: Boolean?) {
 }
 
 /** Runs [block] in the background and returns null when it fails. */
-private suspend fun <T : Any> attempt(block: () -> T): T? = withContext(Dispatchers.IO) {
+internal suspend fun <T : Any> attempt(block: () -> T): T? = withContext(Dispatchers.IO) {
     try {
         block()
     } catch (e: CancellationException) {
@@ -251,7 +256,7 @@ private fun saveAll(
 private fun Context.saveToFolder(tree: Uri, files: List<OutputFile>) {
     val folder = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
     saveAll(files, remove = { DocumentsContract.deleteDocument(contentResolver, it) }) { file, created ->
-        val uri = DocumentsContract.createDocument(contentResolver, folder, file.format.mimeType, file.name)
+        val uri = DocumentsContract.createDocument(contentResolver, folder, file.settings.mimeType, file.name)
             ?: throw IOException("Can't create ${file.name}")
         created += uri
         write(uri, file)
@@ -259,13 +264,18 @@ private fun Context.saveToFolder(tree: Uri, files: List<OutputFile>) {
 }
 
 @RequiresApi(Build.VERSION_CODES.Q)
-private fun Context.saveToPictures(files: List<OutputFile>) {
-    val collection = MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+internal fun Context.saveToGallery(files: List<OutputFile>) {
     saveAll(files, remove = { contentResolver.delete(it, null, null) }) { file, created ->
+        val isVideo = file.settings.writesVideo
+        val collection = when {
+            isVideo -> MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+            else -> MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+        }
+        val folder = if (isVideo) Environment.DIRECTORY_MOVIES else Environment.DIRECTORY_PICTURES
         val values = ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME, file.name)
-            put(MediaStore.MediaColumns.MIME_TYPE, file.format.mimeType)
-            put(MediaStore.MediaColumns.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/CatConvert")
+            put(MediaStore.MediaColumns.MIME_TYPE, file.settings.mimeType)
+            put(MediaStore.MediaColumns.RELATIVE_PATH, "$folder/CatConvert")
             put(MediaStore.MediaColumns.IS_PENDING, 1)
         }
         val uri = contentResolver.insert(collection, values) ?: throw IOException("Can't create ${file.name}")

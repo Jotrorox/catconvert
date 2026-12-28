@@ -66,7 +66,7 @@ class SavedStateTest {
 
     @Test
     fun fileNamesAreSafeAndUnique() {
-        assertEquals("a_b_c.jpg", outputName(" a/b:c ", ImageFormat.JPG))
+        assertEquals("a_b_c.jpg", outputName(" a/b:c ", "jpg"))
         assertEquals(
             listOf("cat.jpg", "Cat (2).jpg", "cat (3).jpg", "dog.jpg"),
             uniqueNames(listOf("cat.jpg", "Cat.jpg", "cat.jpg", "dog.jpg")),

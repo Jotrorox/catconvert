@@ -42,6 +42,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RangeSliderState
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderState
 import androidx.compose.material3.Text
@@ -62,6 +63,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -71,14 +73,20 @@ import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.ui.node.currentValueOf
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import dev.jotrorox.catconvert.resources.Res
+import dev.jotrorox.catconvert.resources.trim_end
+import dev.jotrorox.catconvert.resources.trim_start
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.DrawableResource
 import org.jetbrains.compose.resources.painterResource
+import org.jetbrains.compose.resources.stringResource
 
 // The desktop app's controls. They are drawn here instead of taken from Material, which would look like Android on iOS.
 
@@ -390,39 +398,82 @@ fun ValueSlider(
     val state = remember(range) { SliderState(value, trackRange = range) }
     state.value = value
     val source = remember { MutableInteractionSource() }
-    val isPressed by source.collectIsPressedAsState()
-    val isDragged by source.collectIsDraggedAsState()
-    val thumbScale by animateFloatAsState(if (isPressed || isDragged) 1.18f else 1f, spring(0.55f, 600f))
     Slider(
         state = state,
         onValueChange = onValueChange,
         modifier = modifier.alpha(if (enabled) 1f else DISABLED),
         enabled = enabled,
         interactionSource = source,
-        thumb = {
-            Box(
-                Modifier
-                    .size(THUMB_SIZE)
-                    .scale(thumbScale)
-                    .background(colors.primary, CircleShape)
-                    .padding(1.dp)
-                    .border(3.dp, colors.surfaceContainer, CircleShape),
-            )
-        },
+        thumb = { Thumb(source) },
         track = {
             Canvas(Modifier.fillMaxWidth().height(8.dp)) {
-                // The track ends where the thumb does, not at its center.
-                val edge = THUMB_SIZE.toPx() / 2
-                val fraction = (state.value - range.start) / (range.endInclusive - range.start)
-                val filled = size.width * fraction
-                val isLtr = layoutDirection == LayoutDirection.Ltr
-                val radius = CornerRadius(size.height / 2)
-                drawRoundRect(colors.outlineVariant, Offset(-edge, 0f), Size(size.width + 2 * edge, size.height), radius)
-                val start = if (isLtr) -edge else size.width - filled
-                drawRoundRect(colors.primary, Offset(start, 0f), Size(filled + edge, size.height), radius)
+                drawTrack(colors.outlineVariant, 0f, 1f)
+                drawTrack(colors.primary, 0f, range.fractionOf(state.value))
             }
         },
     )
+}
+
+/** A slider with two ends, for a part of the [range]. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun RangeSlider(
+    value: ClosedFloatingPointRange<Float>,
+    onValueChange: (ClosedFloatingPointRange<Float>) -> Unit,
+    range: ClosedFloatingPointRange<Float>,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    val state = remember(range) { RangeSliderState(value.start, value.endInclusive, trackRange = range) }
+    // Neither end can pass the other one, so the start may have to wait until the end has moved.
+    state.startValue = value.start
+    state.endValue = value.endInclusive
+    state.startValue = value.start
+    val startSource = remember { MutableInteractionSource() }
+    val endSource = remember { MutableInteractionSource() }
+    val startLabel = stringResource(Res.string.trim_start)
+    val endLabel = stringResource(Res.string.trim_end)
+    androidx.compose.material3.RangeSlider(
+        state = state,
+        onValueChange = onValueChange,
+        modifier = modifier,
+        startThumbInteractionSource = startSource,
+        endThumbInteractionSource = endSource,
+        startThumb = { Thumb(startSource, Modifier.semantics { contentDescription = startLabel }) },
+        endThumb = { Thumb(endSource, Modifier.semantics { contentDescription = endLabel }) },
+        track = {
+            Canvas(Modifier.fillMaxWidth().height(8.dp)) {
+                drawTrack(colors.outlineVariant, 0f, 1f)
+                drawTrack(colors.primary, range.fractionOf(state.startValue), range.fractionOf(state.endValue))
+            }
+        },
+    )
+}
+
+private fun ClosedFloatingPointRange<Float>.fractionOf(value: Float): Float = (value - start) / (endInclusive - start)
+
+@Composable
+private fun Thumb(source: InteractionSource, modifier: Modifier = Modifier) {
+    val colors = MaterialTheme.colorScheme
+    val isPressed by source.collectIsPressedAsState()
+    val isDragged by source.collectIsDraggedAsState()
+    val scale by animateFloatAsState(if (isPressed || isDragged) 1.18f else 1f, spring(0.55f, 600f))
+    Box(
+        modifier
+            .size(THUMB_SIZE)
+            .scale(scale)
+            .background(colors.primary, CircleShape)
+            .padding(1.dp)
+            .border(3.dp, colors.surfaceContainer, CircleShape),
+    )
+}
+
+/** Fills the track between two fractions of it. It ends where the thumbs do, not at their centers. */
+private fun DrawScope.drawTrack(color: Color, from: Float, to: Float) {
+    val edge = THUMB_SIZE.toPx() / 2
+    val left = size.width * if (layoutDirection == LayoutDirection.Ltr) from else 1 - to
+    val width = size.width * (to - from) + 2 * edge
+    drawRoundRect(color, Offset(left - edge, 0f), Size(width, size.height), CornerRadius(size.height / 2))
 }
 
 private val THUMB_SIZE = 26.dp

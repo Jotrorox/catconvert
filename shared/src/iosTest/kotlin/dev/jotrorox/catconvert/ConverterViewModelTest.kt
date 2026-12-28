@@ -13,6 +13,7 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
@@ -30,6 +31,46 @@ class ConverterViewModelTest {
     private val stateFolder = NSTemporaryDirectory() + "test-" + NSUUID().UUIDString
     private val storage = AppleStorage(stateFolder)
 
+    /** What saving to the photo library gives. Without it, the tests answer with onSaved themselves. */
+    private var isSaved: Boolean? = null
+    private val reported = mutableListOf<Float>()
+    private var startedWorks = 0
+    private var endedWorks = 0
+
+    /** Written instead of a whole converted video. */
+    private var convertedVideo: ByteArray? = null
+
+    /** The tests are no app, so they have no photo library and nothing to keep running. */
+    private val device = object : Device by AppleDevice() {
+        private val real = AppleDevice()
+
+        override suspend fun encodeVideo(
+            path: String,
+            info: VideoInfo,
+            settings: ConvertSettings,
+            output: String,
+            onProgress: (Float) -> Unit,
+        ) {
+            val bytes = convertedVideo.takeIf { !output.endsWith("/sample.mp4") }
+            if (bytes == null) real.encodeVideo(path, info, settings, output, onProgress) else writeFile(output, bytes)
+        }
+
+        override suspend fun saveToLibrary(files: List<OutputFile>): Boolean = isSaved ?: awaitCancellation()
+
+        override suspend fun startWork(): Work {
+            startedWorks++
+            return object : Work {
+                override fun report(progress: Float) {
+                    reported += progress
+                }
+
+                override fun end() {
+                    endedWorks++
+                }
+            }
+        }
+    }
+
     @BeforeTest
     fun setUp() = Dispatchers.setMain(UnconfinedTestDispatcher())
 
@@ -44,6 +85,15 @@ class ConverterViewModelTest {
         surface.canvas.clear(Color.RED)
         writeFile(path, surface.makeImageSnapshot().encodeToData()!!.bytes)
         name
+    }
+
+    private val video = object : IncomingImage {
+        override val isVideo = true
+
+        override suspend fun copyTo(path: String): String {
+            writeFile(path, testVideo)
+            return "clip.MOV"
+        }
     }
 
     private val broken = IncomingImage { path ->
@@ -63,7 +113,7 @@ class ConverterViewModelTest {
 
     @Test
     fun savesABatchWithOneScaleAndOwnEdits() = runTest {
-        val model = ConverterViewModel(storage)
+        val model = ConverterViewModel(storage, device)
         model.openAll(image("a.png", 100, 50), broken, image("a.png", 60, 80))
         assertEquals(Message.SOME_OPEN_FAILED, model.message)
         assertEquals(2, model.photos.size)
@@ -93,7 +143,7 @@ class ConverterViewModelTest {
         assertFails { readFile(export.files[0].path) }
 
         // As after a restart.
-        val restarted = ConverterViewModel(storage)
+        val restarted = ConverterViewModel(storage, device)
         assertEquals(listOf("a.png", "a (2).png"), restarted.history.map { it.name })
         assertEquals(listOf(0, 1), restarted.history.map { it.id })
         restarted.openAll(image("b.png", 10, 10))
@@ -103,7 +153,7 @@ class ConverterViewModelTest {
 
     @Test
     fun namesABatchWithAPattern() = runTest {
-        val model = ConverterViewModel(storage)
+        val model = ConverterViewModel(storage, device)
         model.openAll(image("a.png", 100, 50), image("b.png", 60, 80))
         assertEquals(listOf("a", "b"), model.photos.map(model::nameOf))
         model.namePattern = "x-{number}-{name}-{width}"
@@ -123,7 +173,7 @@ class ConverterViewModelTest {
         assertEquals(listOf("x-1-a-50.jpg", "x-2-b-30.jpg"), model.history.map { it.name })
 
         // It is only for batches, and remembered for the next one.
-        val restarted = ConverterViewModel(storage)
+        val restarted = ConverterViewModel(storage, device)
         restarted.openAll(image("c.png", 10, 10))
         assertEquals("c", restarted.nameOf(restarted.photo!!))
         assertEquals("x-{number}-{name}-{width}", restarted.namePattern)
@@ -131,7 +181,7 @@ class ConverterViewModelTest {
 
     @Test
     fun opensSharesAndConvertsPastResults() = runTest {
-        val model = ConverterViewModel(storage)
+        val model = ConverterViewModel(storage, device)
         model.openAll(image("a.png", 100, 50))
         model.applyEdit(Edit(turns = 1, crop = IntRect(0, 0, 40, 60)))
         model.changeScale(50)
@@ -142,7 +192,7 @@ class ConverterViewModelTest {
         model.onSaved(SaveResult.SAVED)
 
         // As after a restart, which must not delete the files.
-        val restarted = ConverterViewModel(storage)
+        val restarted = ConverterViewModel(storage, device)
         val entry = restarted.history.single()
         assertTrue(entry.hasOriginal)
         assertTrue(restarted.thumbnail(entry) != null)
@@ -182,7 +232,7 @@ class ConverterViewModelTest {
         writeFile(file, ByteArray(5))
         moveFile(file, "$left/file")
         assertEquals(listOf("file"), listFolder(left))
-        val model = ConverterViewModel(storage)
+        val model = ConverterViewModel(storage, device)
         assertTrue(listFolder(storage.historyFolder).isEmpty())
 
         model.openAll(image("a.png", 10, 10))
@@ -199,7 +249,7 @@ class ConverterViewModelTest {
 
     @Test
     fun cancelledSavesAndSharesKeepThePhotosOpen() = runTest {
-        val model = ConverterViewModel(storage)
+        val model = ConverterViewModel(storage, device)
         model.openAll(image("a.png", 100, 50))
         model.startExport(SaveTarget.LIBRARY)
         waitUntil { model.export != null }
@@ -217,7 +267,7 @@ class ConverterViewModelTest {
 
     @Test
     fun aCropKeepsTheChosenScale() = runTest {
-        val model = ConverterViewModel(storage)
+        val model = ConverterViewModel(storage, device)
         model.openAll(image("a.png", 100, 50))
         model.changeScale(50)
         model.applyEdit(Edit(crop = IntRect(0, 0, 40, 40)))
@@ -235,7 +285,7 @@ class ConverterViewModelTest {
 
     @Test
     fun closingStopsEverything() = runTest {
-        val model = ConverterViewModel(storage)
+        val model = ConverterViewModel(storage, device)
         model.openAll(broken)
         assertEquals(Message.OPEN_FAILED, model.message)
         assertTrue(model.photos.isEmpty() && !model.canGoBack)
@@ -247,5 +297,119 @@ class ConverterViewModelTest {
         assertEquals(2, model.photos.size)
         model.goBack()
         assertTrue(model.photos.isEmpty() && model.export == null && !model.canGoBack)
+    }
+
+    @Test
+    fun savesABatchToTheLibraryWithoutTheScreen() = runTest {
+        isSaved = true
+        val model = ConverterViewModel(storage, device)
+        model.openAll(image("a.png", 100, 50), image("b.png", 60, 80))
+        model.startExport(SaveTarget.LIBRARY)
+        waitUntil { model.history.size == 2 && endedWorks == 1 }
+        assertEquals(listOf(0f, 0.5f), reported)
+        assertEquals(1, startedWorks)
+        assertTrue(model.export == null && model.exporting == null && model.photos.isEmpty())
+
+        isSaved = false
+        model.openAll(image("a.png", 100, 50))
+        model.startExport(SaveTarget.LIBRARY)
+        waitUntil { model.message == Message.SAVE_FAILED }
+        assertTrue(model.photos.size == 1 && model.history.size == 2)
+        // A single photo is already converted, which needs no more time.
+        assertEquals(1, startedWorks)
+    }
+
+    @Test
+    fun convertsAVideoAndOpensItAgain() = runTest {
+        isSaved = true
+        val model = ConverterViewModel(storage, device)
+        model.openAll(video)
+        val settings = model.settings!!
+        assertTrue(settings.writesVideo && settings.extension == "mp4" && !model.isBatch)
+        assertEquals(IntSize(90, 160), model.original!!.size)
+        assertEquals(IntSize(90, 160), model.result!!.size)
+        assertTrue(model.result!!.isEstimate)
+
+        model.changeScale(50)
+        model.trim(500, settings.video!!.end)
+        assertEquals(500, model.settings!!.video!!.position)
+        model.trim(500, 1500)
+        model.setMute(true)
+        waitUntil { !model.isConverting }
+        assertEquals(IntSize(44, 80), model.result!!.size)
+        val estimate = model.result!!.fileSize
+
+        model.startExport(SaveTarget.LIBRARY)
+        waitUntil { model.history.isNotEmpty() && endedWorks == 1 }
+        assertEquals(1, startedWorks)
+        val entry = model.history.single()
+        assertEquals("clip.mp4" to "clip.MOV", entry.name to entry.sourceName)
+        assertTrue(entry.hasOriginal && entry.size in estimate / 2..estimate * 2, "${entry.size} instead of $estimate")
+        val file = openVideo("${storage.historyFolder}/${entry.folder}/clip.mp4")
+        assertTrue(file.duration in 900..1100 && !file.hasSound && !file.hasLocation, "$file")
+
+        val restarted = ConverterViewModel(storage, device)
+        assertTrue(restarted.thumbnail(entry) != null)
+        restarted.openEntry(entry)
+        waitUntil { restarted.openedEntry?.original != null }
+        assertEquals(IntSize(44, 80), restarted.openedEntry!!.result!!.size)
+
+        restarted.convertAgain(entry)
+        waitUntil { restarted.opening == null && !restarted.isConverting }
+        assertEquals(model.history.single().settings, restarted.settings)
+        assertEquals("clip", restarted.nameOf(restarted.photo!!))
+        // The history still has its own copy.
+        restarted.close()
+        assertEquals(2, listFolder("${storage.historyFolder}/${entry.folder}").size)
+    }
+
+    @Test
+    fun makesAnimationsAndPhotosFromAVideo() = runTest {
+        val model = ConverterViewModel(storage, device)
+        model.openAll(video)
+        model.setOutput(VideoOutput.ANIMATION)
+        waitUntil { !model.isConverting }
+        assertEquals(ImageFormat.GIF, model.settings!!.format)
+        assertTrue(model.result!!.run { animation != null && isEstimate && fileSize > bytes.size })
+        model.startExport(null)
+        waitUntil { model.export != null }
+        assertTrue(openImage(readFile(model.export!!.files.single().path)).isAnimated)
+        model.onShared()
+
+        model.setOutput(VideoOutput.PHOTO)
+        model.setPosition(1500)
+        waitUntil { !model.isConverting }
+        // Neither the format of the animation nor an estimate.
+        assertEquals(ImageFormat.JPG, model.settings!!.format)
+        assertTrue(model.result!!.run { animation == null && !isEstimate && size == IntSize(90, 160) })
+        val pixel = IntArray(1).also { model.result!!.preview.readPixels(it, 45, 40, 1, 1) }.single()
+        assertTrue(pixel and 0xFF > 150 && (pixel shr 16 and 0xFF) < 80, "Not blue: ${pixel.toUInt().toString(16)}")
+        model.startExport(null)
+        waitUntil { model.export != null }
+        assertEquals("clip.jpg", model.export!!.files.single().name)
+    }
+
+    @Test
+    fun opensOneVideoAtATime() = runTest {
+        val model = ConverterViewModel(storage, device)
+        model.openAll(video, image("a.png", 10, 10), image("b.png", 10, 10))
+        assertEquals(listOf("a.png", "b.png"), model.photos.map { it.name })
+        assertEquals(Message.VIDEOS_LEFT_OUT, model.message)
+        assertNull(model.settings!!.video)
+        model.openAll(video, video)
+        assertEquals(1, model.photos.size)
+    }
+
+    @Test
+    fun hugeVideosStayOutOfTheHistory() = runTest {
+        isSaved = true
+        convertedVideo = ByteArray(MAX_KEPT_FILE.toInt() + 1)
+        val model = ConverterViewModel(storage, device)
+        model.openAll(video)
+        model.startExport(SaveTarget.LIBRARY)
+        waitUntil { model.history.isNotEmpty() }
+        val entry = model.history.single()
+        assertEquals(MAX_KEPT_FILE + 1, entry.size)
+        assertTrue(entry.folder == null && entry.keptSize == 0L && listFolder(storage.historyFolder).isEmpty())
     }
 }

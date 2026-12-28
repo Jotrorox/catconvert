@@ -20,10 +20,17 @@ import kotlinx.coroutines.withContext
 
 enum class Tab { SETTINGS, HOME, HISTORY }
 
-enum class Message { OPEN_FAILED, SOME_OPEN_FAILED, CONVERT_FAILED, SOME_CONVERT_FAILED, SAVE_FAILED }
+enum class Message { OPEN_FAILED, SOME_OPEN_FAILED, VIDEOS_LEFT_OUT, CONVERT_FAILED, SOME_CONVERT_FAILED, SAVE_FAILED }
 
 /** Work on several photos: the one being worked on, counted from 1, and how many there are. */
-data class Progress(val current: Int, val total: Int)
+data class Progress(
+    val current: Int,
+    val total: Int,
+    /** How much of the current one is done, from 0 to 1. Only known for videos. */
+    val part: Float = 0f,
+) {
+    val fraction: Float get() = (current - 1 + part) / total
+}
 
 /** Converted files for the system to save, or to share when [target] is null. */
 class Export(
@@ -42,7 +49,7 @@ class OpenedEntry(
     val result: Picture? = null,
 )
 
-class ConverterViewModel(private val storage: Storage) : ViewModel() {
+class ConverterViewModel(private val storage: Storage, private val device: Device) : ViewModel() {
     var tab by mutableStateOf(Tab.HOME)
 
     private var saved by mutableStateOf(storage.load())
@@ -78,7 +85,11 @@ class ConverterViewModel(private val storage: Storage) : ViewModel() {
     var original by mutableStateOf<Picture?>(null)
         private set
 
-    /** [photo] converted with the current settings, exactly as it will be saved. */
+    /** The last known picture of a video, for as long as [original] loads another one. */
+    var videoPreview by mutableStateOf<ImageBitmap?>(null)
+        private set
+
+    /** [photo] converted with the current settings, exactly as it will be saved. Of a video, only a moment. */
     var result by mutableStateOf<Picture?>(null)
         private set
     var isConverting by mutableStateOf(false)
@@ -136,6 +147,13 @@ class ConverterViewModel(private val storage: Storage) : ViewModel() {
     private fun open(images: List<IncomingImage>, again: HistoryEntry?) {
         if (images.isEmpty()) return
         close()
+        // A video has settings of its own, so it is always the only one.
+        val photos = images.filter { !it.isVideo }.ifEmpty { images.take(1) }
+        if (photos.size < images.size) message = Message.VIDEOS_LEFT_OUT
+        read(photos, again)
+    }
+
+    private fun read(images: List<IncomingImage>, again: HistoryEntry?) {
         tab = Tab.HOME
         opening = Progress(1, images.size)
         openJob = viewModelScope.launch {
@@ -145,7 +163,9 @@ class ConverterViewModel(private val storage: Storage) : ViewModel() {
                 images.forEachIndexed { index, image ->
                     opening = Progress(index + 1, images.size)
                     // The name comes from another app, so it is not used as a path.
-                    attempt { readPhoto(image, index + 1, "$folder/$index") }?.let { opened += it }
+                    attempt {
+                        readPhoto(image, index + 1, "$folder/$index" + if (image.isVideo) VIDEO_EXTENSION else "")
+                    }?.let { opened += it }
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -162,24 +182,86 @@ class ConverterViewModel(private val storage: Storage) : ViewModel() {
             val old = again?.settings
             if (old != null) {
                 changePhoto { copy(edit = old.edit, customName = again.name.substringBeforeLast('.')) }
-                settings = if (old.format in writableFormats) old else old.copy(format = ImageFormat.JPG)
+                settings = old.copy(
+                    format = if (old.format in writableFormats) old.format else ImageFormat.JPG,
+                    video = old.video?.run { copy(codec = codec.orWritable()) },
+                )
                 return@launch load(newThumbnail = old.edit != Edit())
             }
+            val video = first.video?.let {
+                VideoSettings(
+                    codec = saved.videoCodec.orWritable(),
+                    end = it.duration,
+                    frameRate = saved.animationFrameRate,
+                )
+            }
             settings = ConvertSettings(
-                format = saved.format.takeIf { it in writableFormats } ?: ImageFormat.JPG,
+                format = savedFormat,
                 compression = saved.compression.coerceIn(0, 100),
                 lossless = saved.lossless,
                 width = first.width,
                 height = first.height,
                 scaling = saved.scaling,
                 keepMetadata = saved.keepMetadata,
-            )
+                video = video,
+            ).withOutput(saved.videoOutput, IntSize(first.width, first.height))
             load()
         }
     }
 
+    private val savedFormat: ImageFormat get() = saved.format.takeIf { it in writableFormats } ?: ImageFormat.JPG
+
+    private fun VideoCodec.orWritable() = if (this in writableCodecs) this else VideoCodec.H264
+
+    /** These settings for another output, with the size and format that suit it. Does nothing for photos. */
+    private fun ConvertSettings.withOutput(output: VideoOutput, original: IntSize): ConvertSettings {
+        val video = video ?: return this
+        if (video.output == output) return this
+        val isAnimation = output == VideoOutput.ANIMATION
+        val size = if (isAnimation) original.fitInto(ANIMATION_SIZE) else original
+        return copy(
+            format = when {
+                isAnimation -> saved.animationFormat.takeIf { it.animated } ?: ImageFormat.GIF
+                video.output == VideoOutput.ANIMATION -> savedFormat
+                else -> format
+            },
+            width = size.width,
+            height = size.height,
+            stretch = false,
+            video = video.copy(
+                output = output,
+                // A photo can come from outside of the part that is kept.
+                position = if (output == VideoOutput.PHOTO) video.position else video.position.coerceIn(video.start, video.end),
+            ),
+        )
+    }
+
+    fun setOutput(output: VideoOutput) = resize { size -> withOutput(output, size) }
+
+    /** Keeps only this part of the video, in milliseconds, and shows the end of it that has moved. */
+    fun trim(start: Long, end: Long) = updateVideo { info ->
+        val shortest = minOf(MIN_DURATION, info.duration)
+        if (start != this.start) {
+            val new = start.coerceIn(0, this.end - shortest)
+            copy(start = new, position = new)
+        } else {
+            val new = end.coerceIn(this.start + shortest, info.duration)
+            copy(end = new, position = new)
+        }
+    }
+
+    fun setPosition(time: Long) = updateVideo { info -> copy(position = time.coerceIn(0, info.duration)) }
+
+    fun setMute(mute: Boolean) = updateVideo { copy(mute = mute) }
+
+    private fun updateVideo(change: VideoSettings.(VideoInfo) -> VideoSettings) {
+        val settings = settings ?: return
+        update(settings.copy(video = settings.video?.change(photo?.video ?: return)))
+    }
+
     private suspend fun readPhoto(image: IncomingImage, number: Int, path: String): Photo {
         val name = image.copyTo(path)
+        if (image.isVideo) return withContext(worker) { readVideo(name, number, path) }
         return withContext(worker) {
             val bytes = readFile(path)
             val source = openImage(bytes)
@@ -188,7 +270,7 @@ class ConverterViewModel(private val storage: Storage) : ViewModel() {
                 number = number,
                 name = name,
                 path = path,
-                fileSize = bytes.size,
+                fileSize = bytes.size.toLong(),
                 width = source.width,
                 height = source.height,
                 hasLocation = source.hasLocation,
@@ -196,6 +278,23 @@ class ConverterViewModel(private val storage: Storage) : ViewModel() {
                 thumbnail = decodePreview(bytes, maxSize = THUMBNAIL_SIZE),
             )
         }
+    }
+
+    private fun readVideo(name: String, number: Int, path: String): Photo {
+        val video = openVideo(path)
+        return Photo(
+            id = nextPhotoId++,
+            number = number,
+            name = name,
+            path = path,
+            fileSize = fileSize(path),
+            width = video.width,
+            height = video.height,
+            hasLocation = video.hasLocation,
+            isAnimated = false,
+            thumbnail = decodeVideoPicture(path, 0, maxSize = THUMBNAIL_SIZE),
+            video = video,
+        )
     }
 
     /** Leaves the open photos. An export the system is still saving goes on. */
@@ -211,6 +310,7 @@ class ConverterViewModel(private val storage: Storage) : ViewModel() {
         scale = 100
         source = null
         original = null
+        videoPreview = null
         result = null
         isConverting = false
         conversionFailed = false
@@ -257,7 +357,7 @@ class ConverterViewModel(private val storage: Storage) : ViewModel() {
                 NamePart.DATE -> formatNow("yyyy-MM-dd")
                 NamePart.WIDTH -> settings?.forBatch(photo)?.width.toString()
                 NamePart.HEIGHT -> settings?.forBatch(photo)?.height.toString()
-                NamePart.FORMAT -> settings?.format?.extension.orEmpty()
+                NamePart.FORMAT -> settings?.extension.orEmpty()
             }
         }
     }
@@ -324,9 +424,17 @@ class ConverterViewModel(private val storage: Storage) : ViewModel() {
     val losesAnimation: Boolean
         get() = settings?.format?.animated == false && photos.any { it.isAnimated }
 
+    /** Whether an animation made from a video would be too large to convert. */
+    val isTooLarge: Boolean
+        get() = settings?.video?.output == VideoOutput.ANIMATION && (result?.fileSize ?: 0) > MAX_ANIMATION_SIZE
+
     val canExport: Boolean
-        get() = hasValidSize && !isConverting && exporting == null && export == null &&
+        get() = hasValidSize && !isTooLarge && !isConverting && exporting == null && export == null &&
             photos.all { nameOf(it).isNotBlank() } && (isBatch || result != null)
+
+    /** Whether an export takes long enough to leave the app meanwhile. A single photo is already converted. */
+    val isLongExport: Boolean
+        get() = isBatch || settings?.video.let { it != null && it.output != VideoOutput.PHOTO }
 
     fun startCrop() {
         val source = source ?: return
@@ -349,6 +457,7 @@ class ConverterViewModel(private val storage: Storage) : ViewModel() {
         if (edit == old.edit) return
         val new = old.copy(edit = edit)
         changePhoto { new }
+        videoPreview = null
         this.settings = if (isBatch) {
             settings.forBatch(new)
         } else {
@@ -366,20 +475,32 @@ class ConverterViewModel(private val storage: Storage) : ViewModel() {
         load(newThumbnail = true)
     }
 
-    /** Reads [photo] from its file, then converts it. */
-    private fun load(newThumbnail: Boolean = false) {
+    /** Reads [photo] or a picture of the video from its file, then converts it. */
+    private fun load(newThumbnail: Boolean = false, wait: Boolean = false) {
         val photo = photo ?: return
         loadJob?.cancel()
         conversion?.cancel()
+        val position = settings?.video?.position ?: 0
         source = null
+        if (photo.video != null) original?.let { videoPreview = it.preview }
         original = null
         result = null
         conversionFailed = false
         isConverting = true
         loadJob = viewModelScope.launch {
+            if (wait && photo.video != null) {
+                // A small picture is there quickly enough to follow the finger.
+                val time = photo.video.pictureAt(position)
+                attempt { withContext(worker) { decodeVideoPicture(photo.path, time, photo.edit, SCRUB_SIZE) } }
+                    ?.let { videoPreview = it }
+                delay(300)
+            }
             val loaded = attempt {
                 withContext(worker) {
-                    val image = openImage(readFile(photo.path))
+                    val image = when (photo.video) {
+                        null -> openImage(readFile(photo.path))
+                        else -> openImage(readVideoPicture(photo.path, photo.video.pictureAt(position)))
+                    }
                     ensureActive()
                     image to image.toPicture(photo.edit)
                 }
@@ -402,8 +523,10 @@ class ConverterViewModel(private val storage: Storage) : ViewModel() {
     }
 
     fun update(new: ConvertSettings) {
-        if (new == settings) return
+        val old = settings
+        if (new == old) return
         settings = new
+        if (new.video?.position != old?.video?.position) return load(wait = true)
         if (source != null) convert(wait = true) // Otherwise load() is about to do it.
     }
 
@@ -418,6 +541,10 @@ class ConverterViewModel(private val storage: Storage) : ViewModel() {
         conversion = viewModelScope.launch {
             if (wait) delay(300) // Until the slider or the typing stops.
             result = attempt {
+                val video = settings.video
+                if (photo.video != null && video != null && video.output != VideoOutput.PHOTO) {
+                    return@attempt convertSample(photo, photo.video, settings, video)
+                }
                 withContext(worker) {
                     val bytes = encodeImage(source, settings) { ensureActive() }
                     ensureActive()
@@ -436,6 +563,52 @@ class ConverterViewModel(private val storage: Storage) : ViewModel() {
         }
     }
 
+    /** Converts only a moment of a video, which shows what it will look like and how large it will be. */
+    private suspend fun convertSample(
+        photo: Photo,
+        info: VideoInfo,
+        settings: ConvertSettings,
+        video: VideoSettings,
+    ): Picture {
+        val position = info.pictureAt(video.position)
+        val sample = video.copy(position = position).sample()
+        val time = position - sample.start
+        val sampleSettings = settings.copy(video = sample)
+        if (video.output == VideoOutput.ANIMATION) {
+            val bytes = device.encodeAnimation(photo.path, info, sampleSettings)
+            return withContext(worker) {
+                Picture(
+                    bytes = bytes,
+                    edit = Edit(),
+                    size = IntSize(settings.width, settings.height),
+                    preview = decodeAnimationPicture(bytes, time),
+                    animation = Animation(bytes),
+                    fileSize = estimateSize(settings, info, sample, bytes.size.toLong()),
+                    isEstimate = true,
+                )
+            }
+        }
+        val folder = storage.newFolder()
+        try {
+            val file = "$folder/sample.mp4"
+            device.encodeVideo(photo.path, info, sampleSettings, file)
+            return withContext(worker) {
+                val bytes = readVideoPicture(file, openVideo(file).pictureAt(time))
+                Picture(
+                    bytes = bytes,
+                    edit = Edit(),
+                    size = settings.videoSize,
+                    preview = decodePreview(bytes),
+                    animation = null,
+                    fileSize = estimateSize(settings, info, sample, fileSize(file)),
+                    isEstimate = true,
+                )
+            }
+        } finally {
+            deleteFolder(folder)
+        }
+    }
+
     /** Decodes a part of a picture for a closer look, or returns null when that fails. */
     suspend fun decode(picture: Picture, part: IntRect, maxSize: Int): ImageBitmap? =
         attempt { withContext(worker) { picture.decode(part, maxSize) } }
@@ -445,8 +618,13 @@ class ConverterViewModel(private val storage: Storage) : ViewModel() {
         val settings = settings ?: return
         if (!canExport) return
         save {
+            val output = settings.video?.output
             copy(
-                format = settings.format,
+                format = if (output == null || output == VideoOutput.PHOTO) settings.format else format,
+                videoOutput = output ?: videoOutput,
+                videoCodec = settings.video?.codec ?: videoCodec,
+                animationFormat = if (output == VideoOutput.ANIMATION) settings.format else animationFormat,
+                animationFrameRate = settings.video?.frameRate ?: animationFrameRate,
                 compression = settings.compression,
                 lossless = settings.lossless,
                 scaling = settings.scaling,
@@ -456,22 +634,30 @@ class ConverterViewModel(private val storage: Storage) : ViewModel() {
             )
         }
         val jobs = photos.map { it to settings.forPhoto(it) }
-        val names = uniqueNames(photos.map { outputName(nameOf(it), settings.format) })
+        val names = uniqueNames(photos.map { outputName(nameOf(it), settings.extension) })
         exporting = Progress(1, jobs.size)
         exportJob = viewModelScope.launch {
+            val work = if (isLongExport) device.startWork() else null
             var folder: String? = null
             var isHandedOver = false
             try {
                 folder = storage.newFolder()
                 val files = jobs.mapIndexedNotNull { index, (photo, settings) ->
-                    exporting = Progress(index + 1, jobs.size)
-                    attempt { writeOutput(photo, settings, names[index], "$folder/${names[index]}") }
+                    fun report(part: Float) {
+                        val progress = Progress(index + 1, jobs.size, part)
+                        exporting = progress
+                        work?.report(progress.fraction)
+                    }
+                    report(0f)
+                    attempt { writeOutput(photo, settings, names[index], "$folder/${names[index]}", ::report) }
                 }
                 if (files.isEmpty()) {
                     message = Message.CONVERT_FAILED
                 } else {
-                    export = Export(target, files, folder)
+                    val new = Export(target, files, folder)
+                    export = new
                     isHandedOver = true
+                    if (target == SaveTarget.LIBRARY) saveToLibrary(new, work)
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -479,18 +665,44 @@ class ConverterViewModel(private val storage: Storage) : ViewModel() {
                 message = Message.SAVE_FAILED
             } finally {
                 if (!isHandedOver) folder?.let(::deleteFolder)
+                if (!isHandedOver || target != SaveTarget.LIBRARY) work?.end()
             }
             exporting = null
         }
     }
 
-    private suspend fun writeOutput(photo: Photo, settings: ConvertSettings, name: String, path: String): OutputFile {
+    /** Doesn't need the screen, so it also works after the user left the app. Goes on when the photos are closed. */
+    private fun saveToLibrary(export: Export, work: Work?) = viewModelScope.launch {
+        try {
+            val isSaved = device.saveToLibrary(export.files)
+            onSaved(if (isSaved) SaveResult.SAVED else SaveResult.FAILED)
+        } finally {
+            work?.end()
+        }
+    }
+
+    private suspend fun writeOutput(
+        photo: Photo,
+        settings: ConvertSettings,
+        name: String,
+        path: String,
+        onProgress: (Float) -> Unit,
+    ): OutputFile {
+        if (photo.video != null && settings.video?.output != VideoOutput.PHOTO) {
+            if (settings.writesVideo) {
+                device.encodeVideo(photo.path, photo.video, settings, path, onProgress)
+            } else {
+                val bytes = device.encodeAnimation(photo.path, photo.video, settings, onProgress)
+                withContext(worker) { writeFile(path, bytes) }
+            }
+            return OutputFile(photo.id, name, photo.name, path, fileSize(path), settings)
+        }
         val converted = result.takeIf { photo.id == selectedId }
         return withContext(worker) {
             val bytes = converted?.bytes ?: encodeImage(openImage(readFile(photo.path)), settings) { ensureActive() }
             ensureActive()
             writeFile(path, bytes)
-            OutputFile(photo.id, name, photo.name, path, bytes.size, settings)
+            OutputFile(photo.id, name, photo.name, path, bytes.size.toLong(), settings)
         }
     }
 
@@ -550,7 +762,10 @@ class ConverterViewModel(private val storage: Storage) : ViewModel() {
         copy(history = (entries + history).limited())
     }
 
-    /** Moves the result and its original to the history. Without space for them, the entry goes without. */
+    /**
+     * Moves the result and its original to the history. Without space for them, or when they are too large, the
+     * entry goes without.
+     */
     private fun HistoryEntry.withFiles(file: OutputFile): HistoryEntry {
         fun move(from: String, name: String): Boolean = try {
             moveFile(from, "${storage.historyFolder}/$savedAt-$id/$name")
@@ -558,10 +773,12 @@ class ConverterViewModel(private val storage: Storage) : ViewModel() {
         } catch (_: Exception) {
             false
         }
-        if (!move(file.path, name)) return this
+        if (file.size > MAX_KEPT_FILE || !move(file.path, name)) return this
+        val entry = copy(folder = "$savedAt-$id", settings = file.settings)
         // The photo is gone when it was closed in the meantime.
-        val original = photos.find { it.id == file.photoId }?.takeIf { move(it.path, ORIGINAL) }
-        return copy(folder = "$savedAt-$id", originalSize = original?.fileSize ?: 0, settings = file.settings)
+        val original = photos.find { it.id == file.photoId }
+            ?.takeIf { it.fileSize <= MAX_KEPT_FILE && move(it.path, entry.originalFile) }
+        return entry.copy(originalSize = original?.fileSize ?: 0)
     }
 
     private fun HistoryEntry.path(name: String): String = "${storage.historyFolder}/$folder/$name"
@@ -571,7 +788,13 @@ class ConverterViewModel(private val storage: Storage) : ViewModel() {
         if (entry.folder == null) return null
         thumbnails[entry.id]?.let { return it }
         return attempt {
-            withContext(worker) { decodePreview(readFile(entry.path(entry.name)), maxSize = THUMBNAIL_SIZE) }
+            withContext(worker) {
+                val path = entry.path(entry.name)
+                when {
+                    entry.settings?.writesVideo == true -> decodeVideoPicture(path, 0, maxSize = THUMBNAIL_SIZE)
+                    else -> decodePreview(readFile(path), maxSize = THUMBNAIL_SIZE)
+                }
+            }
         }?.also { thumbnails[entry.id] = it }
     }
 
@@ -582,16 +805,29 @@ class ConverterViewModel(private val storage: Storage) : ViewModel() {
         entryJob?.cancel()
         openedEntry = OpenedEntry(entry)
         entryJob = viewModelScope.launch {
-            suspend fun picture(name: String, edit: Edit) = attempt {
-                withContext(worker) { openImage(readFile(entry.path(name))).toPicture(edit) }
+            /** Of a video, the picture at [time]. */
+            suspend fun picture(name: String, edit: Edit, fileSize: Long, time: Long?) = attempt {
+                withContext(worker) {
+                    val path = entry.path(name)
+                    val bytes = if (time == null) readFile(path) else readVideoPicture(path, openVideo(path).pictureAt(time))
+                    openImage(bytes).toPicture(edit, fileSize)
+                }
             }
-            val result = picture(entry.name, Edit())
+            val video = settings.video
+            val result = picture(entry.name, Edit(), entry.size, time = if (settings.writesVideo) 0 else null)
             if (result == null) {
                 message = Message.OPEN_FAILED
                 openedEntry = null
                 return@launch
             }
-            openedEntry = OpenedEntry(entry, if (entry.hasOriginal) picture(ORIGINAL, settings.edit) else null, result)
+            // An animation only plays without the still picture of its video.
+            if (!entry.hasOriginal || video?.output == VideoOutput.ANIMATION) {
+                openedEntry = OpenedEntry(entry, original = null, result)
+                return@launch
+            }
+            val time = if (video?.output == VideoOutput.PHOTO) video.position else video?.start
+            val original = picture(entry.originalFile, settings.edit, entry.originalSize, time)
+            openedEntry = OpenedEntry(entry, original, result)
         }
     }
 
@@ -611,9 +847,13 @@ class ConverterViewModel(private val storage: Storage) : ViewModel() {
     fun convertAgain(entry: HistoryEntry) {
         if (!entry.hasOriginal) return
         closeEntry()
-        val original = IncomingImage { path ->
-            withContext(worker) { writeFile(path, readFile(entry.path(ORIGINAL))) }
-            entry.sourceName
+        val original = object : IncomingImage {
+            override val isVideo = entry.settings?.video != null
+
+            override suspend fun copyTo(path: String): String {
+                withContext(worker) { copyFile(entry.path(entry.originalFile), path) }
+                return entry.sourceName
+            }
         }
         open(listOf(original), again = entry)
     }
@@ -635,12 +875,28 @@ class ConverterViewModel(private val storage: Storage) : ViewModel() {
     }
 }
 
-private fun SourceImage.toPicture(edit: Edit) = Picture(
+/** Longest side of the preview while the user looks for a picture of a video, in pixels. */
+private const val SCRUB_SIZE = 800
+
+/** The picture an animation shows after [time] milliseconds. */
+private fun decodeAnimationPicture(bytes: ByteArray, time: Long): ImageBitmap = readAnimation(bytes).use { reader ->
+    var image: ImageBitmap? = null
+    var end = 0L
+    while (end <= time) {
+        val picture = reader.next() ?: break
+        image = picture.image
+        end += picture.duration
+    }
+    checkNotNull(image) { "The animation is empty" }
+}
+
+private fun SourceImage.toPicture(edit: Edit, fileSize: Long = bytes.size.toLong()) = Picture(
     bytes = bytes,
     edit = edit,
     size = edit.size(width, height),
     preview = decodePreview(bytes, edit),
     animation = if (isAnimated) Animation(bytes, edit) else null,
+    fileSize = fileSize,
 )
 
 /** Runs [block] and returns null when it fails, also when a huge photo doesn't fit into memory. */
@@ -653,8 +909,8 @@ private suspend fun <T : Any> attempt(block: suspend () -> T): T? = try {
 }
 
 /** The file name with its extension, without characters that file systems reject. */
-internal fun outputName(name: String, format: ImageFormat): String =
-    name.trim().replace(Regex("""[\\/:*?"<>|\u0000-\u001F]"""), "_") + "." + format.extension
+internal fun outputName(name: String, extension: String): String =
+    name.trim().replace(Regex("""[\\/:*?"<>|\u0000-\u001F]"""), "_") + "." + extension
 
 /** Numbers file names that occur more than once: "cat.jpg", "cat (2).jpg". */
 internal fun uniqueNames(names: List<String>): List<String> {

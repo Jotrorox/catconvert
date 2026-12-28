@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The cat of the app's icon. Android only uses the shape. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="176"
+    android:viewportHeight="176">
+    <group android:translateY="-26">
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M130.42 91.44A66 66 0 1 0 130.42 192.56A16.5 16.5 0 0 0 109.21 167.28A33 33 0 1 1 109.21 116.72A16.5 16.5 0 0 0 130.42 91.44Z" />
+        <path
+            android:fillColor="#FFFFFF"
+            android:strokeColor="#FFFFFF"
+            android:strokeWidth="8"
+            android:strokeLineJoin="round"
+            android:pathData="M50.00 96.00L50.00 36.00L80.00 78.00ZM96.00 78.00L126.00 36.00L126.00 96.00Z" />
+    </group>
+</vector>

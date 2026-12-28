@@ -68,7 +68,7 @@ fun ComparePreview(
     original: Picture?,
     /** Shown until the [original] is there. */
     placeholder: ImageBitmap,
-    fileSize: Int,
+    fileSize: Long,
     result: Picture?,
     isConverting: Boolean,
     onZoom: () -> Unit,
@@ -144,7 +144,7 @@ internal fun shownImages(original: Picture?, result: Picture?, isPlaying: Boolea
 
 /** How large both files are. */
 @Composable
-internal fun FileSizes(original: Int?, result: Picture?, isConverting: Boolean, modifier: Modifier = Modifier) {
+internal fun FileSizes(original: Long?, result: Picture?, isConverting: Boolean, modifier: Modifier = Modifier) {
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         SizeLabel(stringResource(Res.string.original), original?.let(::formatFileSize) ?: "–", TextAlign.Start)
         Box(Modifier.size(24.dp)) {
@@ -152,7 +152,7 @@ internal fun FileSizes(original: Int?, result: Picture?, isConverting: Boolean, 
         }
         val size = when {
             isConverting -> stringResource(Res.string.converting)
-            result != null -> formatFileSize(result.bytes.size)
+            result != null -> (if (result.isEstimate) "≈ " else "") + formatFileSize(result.fileSize)
             else -> "–"
         }
         SizeLabel(stringResource(Res.string.result), size, TextAlign.End)

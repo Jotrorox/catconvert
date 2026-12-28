@@ -72,6 +72,8 @@ kotlin {
         androidMain.dependencies {
             implementation(libs.androidx.activity.compose)
             implementation(libs.androidx.exifinterface)
+            implementation(libs.androidx.media3.effect)
+            implementation(libs.androidx.media3.transformer)
             implementation(projects.codecs)
         }
         getByName("androidDeviceTest").dependencies {

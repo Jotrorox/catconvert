@@ -15,6 +15,11 @@ data class SavedState(
     val lossless: Boolean = false,
     val scaling: Scaling = Scaling.BICUBIC,
     val keepMetadata: Boolean = false,
+    val videoOutput: VideoOutput = VideoOutput.VIDEO,
+    val videoCodec: VideoCodec = VideoCodec.H264,
+    /** Used instead of [format] for animations made from videos. */
+    val animationFormat: ImageFormat = ImageFormat.GIF,
+    val animationFrameRate: Int = 10,
     val saveTarget: SaveTarget = SaveTarget.LIBRARY,
     /** Names the photos of a batch. */
     val namePattern: String = DEFAULT_NAME_PATTERN,
@@ -29,28 +34,40 @@ data class HistoryEntry(
     val sourceName: String,
     /** Milliseconds since 1970. */
     val savedAt: Long,
-    val size: Int,
+    val size: Long,
     /**
-     * The folder in [Storage.historyFolder] with the result, called [name], and maybe the [ORIGINAL]. Null when
-     * they were deleted to save space, and for entries of versions that didn't keep them.
+     * The folder in [Storage.historyFolder] with the result, called [name], and maybe the [originalFile]. Null when
+     * they were deleted to save space or too large to keep, and for entries of versions that didn't keep them.
      */
     val folder: String? = null,
     /** The size of the original, or 0 when it wasn't kept. */
-    val originalSize: Int = 0,
+    val originalSize: Long = 0,
     /** How it was converted. Always there together with [folder]. */
     val settings: ConvertSettings? = null,
 ) {
     val hasOriginal: Boolean get() = folder != null && originalSize > 0
 
     /** How much space its files take. */
-    val keptSize: Long get() = if (folder == null) 0 else size.toLong() + originalSize
+    val keptSize: Long get() = if (folder == null) 0 else size + originalSize
+
+    /** What the original is called in the [folder]. */
+    val originalFile: String get() = if (settings?.video == null) ORIGINAL else ORIGINAL + VIDEO_EXTENSION
 }
 
 /** Results always have an extension, so none of them can be called this. */
 internal const val ORIGINAL = "original"
 
+/**
+ * Has to be at the end of the paths of all videos the app keeps, as iOS doesn't open them without one. This one is
+ * fine for MP4 files too. It is never the one of a result.
+ */
+internal const val VIDEO_EXTENSION = ".mov"
+
 private const val MAX_HISTORY = 100
 private const val MAX_KEPT_SIZE = 500_000_000L
+
+/** Larger files are not kept, so that a single video doesn't push out all of the photos. */
+internal const val MAX_KEPT_FILE = 100_000_000L
 
 /** Leaves out the oldest entries, and the files of more of them, when they take too much space. */
 internal fun List<HistoryEntry>.limited(maxSize: Long = MAX_KEPT_SIZE): List<HistoryEntry> {

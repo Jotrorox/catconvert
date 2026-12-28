@@ -56,13 +56,18 @@ import dev.jotrorox.catconvert.resources.bit_depth
 import dev.jotrorox.catconvert.resources.bit_depth_value
 import dev.jotrorox.catconvert.resources.cancel
 import dev.jotrorox.catconvert.resources.close
+import dev.jotrorox.catconvert.resources.codec_h264
+import dev.jotrorox.catconvert.resources.codec_hevc
 import dev.jotrorox.catconvert.resources.compression
+import dev.jotrorox.catconvert.resources.converting
 import dev.jotrorox.catconvert.resources.crop
 import dev.jotrorox.catconvert.resources.encoder
 import dev.jotrorox.catconvert.resources.error_convert
 import dev.jotrorox.catconvert.resources.exporting
 import dev.jotrorox.catconvert.resources.filename
 import dev.jotrorox.catconvert.resources.format
+import dev.jotrorox.catconvert.resources.frame_rate
+import dev.jotrorox.catconvert.resources.frame_rate_value
 import dev.jotrorox.catconvert.resources.height
 import dev.jotrorox.catconvert.resources.ic_add
 import dev.jotrorox.catconvert.resources.ic_close
@@ -77,6 +82,7 @@ import dev.jotrorox.catconvert.resources.keep_metadata
 import dev.jotrorox.catconvert.resources.location_kept
 import dev.jotrorox.catconvert.resources.location_removed
 import dev.jotrorox.catconvert.resources.location_removed_batch
+import dev.jotrorox.catconvert.resources.location_removed_video
 import dev.jotrorox.catconvert.resources.lossless
 import dev.jotrorox.catconvert.resources.lossy
 import dev.jotrorox.catconvert.resources.metadata
@@ -120,7 +126,8 @@ fun ConverterScreen(model: ConverterViewModel) {
     // Kept here so that the page is where it was after an export.
     val scrollState = rememberScrollState()
     val exporting = model.exporting
-    if (exporting != null && model.isBatch) return ExportProgress(exporting, model::cancelExport)
+    val info = photo.video
+    if (exporting != null && (model.isBatch || info != null)) return ExportProgress(exporting, model.isLongExport, model::cancelExport)
 
     Page(scrollState) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -136,7 +143,7 @@ fun ConverterScreen(model: ConverterViewModel) {
         if (model.isBatch) PhotoStrip(model.photos, photo, model::select)
         ComparePreview(
             original = model.original,
-            placeholder = photo.thumbnail,
+            placeholder = model.videoPreview ?: photo.thumbnail,
             fileSize = photo.fileSize,
             result = model.result,
             isConverting = model.isConverting,
@@ -159,10 +166,11 @@ fun ConverterScreen(model: ConverterViewModel) {
                 style = MaterialTheme.typography.bodyMedium,
             )
         }
+        if (info != null && settings.video != null) VideoPanel(model, info, settings.video)
         FormatPanel(settings, model.losesAnimation, model::update)
         if (model.isBatch) ScalePanel(model, settings) else ResolutionPanel(settings, model)
         MetadataPanel(settings, model, model::update)
-        FilePanel(model, photo, settings.format)
+        FilePanel(model, photo, settings.extension)
 
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             ActionButton(
@@ -186,18 +194,23 @@ fun ConverterScreen(model: ConverterViewModel) {
 }
 
 @Composable
-private fun ExportProgress(progress: Progress, onCancel: () -> Unit) {
+private fun ExportProgress(progress: Progress, isLong: Boolean, onCancel: () -> Unit) {
     Column(
         modifier = Modifier.fillMaxSize().aboveTabBar().padding(horizontal = 40.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(20.dp, Alignment.CenterVertically),
     ) {
+        if (isLong) ProgressPermission()
+        val percent = "${(progress.fraction * 100).toInt()} %"
         Text(
-            text = stringResource(Res.string.exporting, progress.current, progress.total),
+            text = when (progress.total) {
+                1 -> "${stringResource(Res.string.converting)} · $percent"
+                else -> stringResource(Res.string.exporting, progress.current, progress.total)
+            },
             style = MaterialTheme.typography.titleMedium,
         )
         ProgressBar(
-            progress = (progress.current - 1f) / progress.total,
+            progress = progress.fraction,
             modifier = Modifier.widthIn(max = 400.dp).fillMaxWidth(),
         )
         TextAction(stringResource(Res.string.cancel), onCancel)
@@ -234,13 +247,15 @@ private fun FormatPanel(
     var formatsOpen by rememberSaveable { mutableStateOf(false) }
     var advancedOpen by rememberSaveable { mutableStateOf(false) }
     var qualityOpen by rememberSaveable { mutableStateOf(false) }
-    val canBeLossless = settings.format in losslessFormats
+    val canBeLossless = !settings.writesVideo && settings.format in losslessFormats
     val isLossless = settings.isLossless
 
-    SelectField(
+    val video = settings.video
+    if (video != null && settings.writesVideo) CodecField(video) { onChange(settings.copy(video = it)) }
+    if (!settings.writesVideo) SelectField(
         label = stringResource(Res.string.format),
         value = settings.format.label,
-        options = ImageFormat.entries.map { format ->
+        options = ImageFormat.entries.filter { it.animated || video?.output != VideoOutput.ANIMATION }.map { format ->
             val available = format in writableFormats
             Option(
                 label = format.label,
@@ -261,10 +276,12 @@ private fun FormatPanel(
         )
     }
 
+    if (video?.output == VideoOutput.ANIMATION) FrameRateField(video) { onChange(settings.copy(video = it)) }
+
     CompressionSlider(settings, onChange)
 
     Expandable(stringResource(Res.string.advanced), advancedOpen, { advancedOpen = it }) {
-        InfoRow(stringResource(Res.string.encoder), encoderName(settings.format))
+        InfoRow(stringResource(Res.string.encoder), if (settings.writesVideo) videoEncoderName else encoderName(settings.format))
         InfoRow(stringResource(Res.string.bit_depth), stringResource(Res.string.bit_depth_value))
         val quality = stringResource(Res.string.quality)
         val value = stringResource(if (isLossless) Res.string.lossless else Res.string.lossy)
@@ -286,7 +303,44 @@ private fun FormatPanel(
     }
 }
 
-private val ConvertSettings.isLossless: Boolean get() = !format.lossy || (lossless && format in losslessFormats)
+private val ConvertSettings.isLossless: Boolean
+    get() = !writesVideo && (!format.lossy || (lossless && format in losslessFormats))
+
+@Composable
+private fun CodecField(video: VideoSettings, onChange: (VideoSettings) -> Unit) {
+    var isOpen by rememberSaveable { mutableStateOf(false) }
+    SelectField(
+        label = stringResource(Res.string.format),
+        value = "MP4, ${video.codec.label}",
+        options = VideoCodec.entries.map { codec ->
+            val available = codec in writableCodecs
+            val hint = when {
+                !available -> Res.string.not_available
+                codec == VideoCodec.H264 -> Res.string.codec_h264
+                else -> Res.string.codec_hevc
+            }
+            Option("MP4, ${codec.label}", stringResource(hint), available) { onChange(video.copy(codec = codec)) }
+        },
+        expanded = isOpen,
+        onExpandedChange = { isOpen = it },
+        modifier = Modifier.fillMaxWidth(),
+    )
+}
+
+@Composable
+private fun FrameRateField(video: VideoSettings, onChange: (VideoSettings) -> Unit) {
+    var isOpen by rememberSaveable { mutableStateOf(false) }
+    SelectField(
+        label = stringResource(Res.string.frame_rate),
+        value = stringResource(Res.string.frame_rate_value, video.frameRate),
+        options = listOf(5, 10, 15, 20, 25).map { rate ->
+            Option(stringResource(Res.string.frame_rate_value, rate)) { onChange(video.copy(frameRate = rate)) }
+        },
+        expanded = isOpen,
+        onExpandedChange = { isOpen = it },
+        modifier = Modifier.fillMaxWidth(),
+    )
+}
 
 @Composable
 internal fun CompressionSlider(settings: ConvertSettings, onChange: (ConvertSettings) -> Unit) = Column {
@@ -353,7 +407,8 @@ private fun ResolutionPanel(settings: ConvertSettings, model: ConverterViewModel
     }
     if (!validSize) ErrorText(stringResource(Res.string.invalid_size))
 
-    ScalingField(settings, model::update)
+    // The system scales videos in its own way.
+    if (settings.video == null || settings.video.output == VideoOutput.PHOTO) ScalingField(settings, model::update)
 
     Expandable(stringResource(Res.string.anamorphic), anamorphicOpen, { anamorphicOpen = it }) {
         ToggleRow(stringResource(Res.string.stretch), settings.stretch, model::setStretch)
@@ -402,7 +457,7 @@ private fun MetadataPanel(
     model: ConverterViewModel,
     onChange: (ConvertSettings) -> Unit,
 ) = Panel(stringResource(Res.string.metadata)) {
-    if (!settings.format.hasMetadata) {
+    if (!settings.writesVideo && !settings.format.hasMetadata) {
         Text(
             text = stringResource(Res.string.no_metadata, settings.format.label),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -411,11 +466,15 @@ private fun MetadataPanel(
         return@Panel
     }
     val sourceName = model.photo?.name.orEmpty()
-    ToggleRow(stringResource(Res.string.keep_metadata), settings.keepMetadata) {
-        onChange(settings.copy(keepMetadata = it))
+    // Pictures taken out of a video have none of their own.
+    val canKeep = settings.video == null || settings.writesVideo
+    if (canKeep) {
+        ToggleRow(stringResource(Res.string.keep_metadata), settings.keepMetadata) {
+            onChange(settings.copy(keepMetadata = it))
+        }
     }
 
-    if (settings.keepMetadata && model.hasLocation) {
+    if (canKeep && settings.keepMetadata && model.hasLocation) {
         Column {
             ToggleRow(stringResource(Res.string.keep_location), settings.keepLocation) {
                 onChange(settings.copy(keepLocation = it))
@@ -423,6 +482,7 @@ private fun MetadataPanel(
             val hint = when {
                 settings.keepLocation -> Res.string.location_kept
                 model.isBatch -> Res.string.location_removed_batch
+                settings.video != null -> Res.string.location_removed_video
                 else -> Res.string.location_removed
             }
             Text(
@@ -433,6 +493,7 @@ private fun MetadataPanel(
         }
     }
 
+    if (settings.writesVideo) return@Panel
     for ((tag, value) in settings.metadata) {
         val label = tag.label()
         Row(
@@ -501,7 +562,7 @@ private fun MetadataTag.label(): String = stringResource(
 private fun FilePanel(
     model: ConverterViewModel,
     photo: Photo,
-    format: ImageFormat,
+    extension: String,
 ) = Panel(stringResource(Res.string.filename)) {
     if (saveTargets.size > 1) {
         SegmentedChoice(
@@ -519,7 +580,7 @@ private fun FilePanel(
         )
     }
     val name = model.nameOf(photo)
-    if (model.isBatch) PatternField(model.namePattern, format, onChange = { model.namePattern = it })
+    if (model.isBatch) PatternField(model.namePattern, extension, onChange = { model.namePattern = it })
     Row(verticalAlignment = Alignment.CenterVertically) {
         InputField(
             label = stringResource(if (model.isBatch) Res.string.this_image else Res.string.filename),
@@ -527,7 +588,7 @@ private fun FilePanel(
             onValueChange = model::rename,
             modifier = Modifier.weight(1f),
             showLabel = model.isBatch,
-            suffix = ".${format.extension}",
+            suffix = ".$extension",
             isError = name.isBlank(),
         )
         if (model.isBatch && photo.customName != null) {
@@ -539,7 +600,7 @@ private fun FilePanel(
 
 /** One name for all photos of a batch. The parts that differ are put in with a tap and stand out in the text. */
 @Composable
-private fun PatternField(pattern: String, format: ImageFormat, onChange: (String) -> Unit) {
+private fun PatternField(pattern: String, extension: String, onChange: (String) -> Unit) {
     // Starts with the cursor at the end, which is where the first part should go.
     val initial = TextFieldValue(pattern, TextRange(pattern.length))
     var state by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(initial) }
@@ -563,7 +624,7 @@ private fun PatternField(pattern: String, format: ImageFormat, onChange: (String
             val parts = partsIn(text.text).map { AnnotatedString.Range(partStyle, it.first, it.last + 1) }
             TransformedText(AnnotatedString(text.text, parts), OffsetMapping.Identity)
         },
-    ) { field -> FieldBox(label, ".${format.extension}", isError = false) { field() } }
+    ) { field -> FieldBox(label, ".$extension", isError = false) { field() } }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         for (part in NamePart.entries) {
             val name = stringResource(

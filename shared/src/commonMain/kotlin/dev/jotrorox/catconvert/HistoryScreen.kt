@@ -74,7 +74,7 @@ fun HistoryScreen(model: ConverterViewModel) = LazyColumn(
             val size = model.history.sumOf { it.keptSize }
             val hint = when {
                 model.history.isEmpty() -> stringResource(Res.string.history_empty)
-                size > 0 -> stringResource(Res.string.history_hint, formatFileSize(size.toInt()))
+                size > 0 -> stringResource(Res.string.history_hint, formatFileSize(size))
                 else -> null
             }
             if (hint != null) {
