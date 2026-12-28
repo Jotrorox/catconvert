@@ -22,7 +22,9 @@ import java.io.File
 import java.io.IOException
 import java.nio.ByteBuffer
 
-actual val writableFormats: Set<ImageFormat> = ImageFormat.entries.toSet()
+actual val writableFormats: Set<ImageFormat> by lazy {
+    ImageFormat.entries.filter { it != ImageFormat.HEIC || heicEncoder != null }.toSet()
+}
 
 actual val losslessFormats: Set<ImageFormat> = buildSet {
     add(ImageFormat.AVIF)
@@ -31,10 +33,9 @@ actual val losslessFormats: Set<ImageFormat> = buildSet {
 }
 
 actual fun encoderName(format: ImageFormat): String = when (format) {
-    ImageFormat.JPG, ImageFormat.PNG, ImageFormat.WEBP -> "Android"
+    ImageFormat.JPG, ImageFormat.PNG, ImageFormat.WEBP, ImageFormat.HEIC -> "Android"
     ImageFormat.GIF -> "CatConvert"
     ImageFormat.AVIF -> "libaom"
-    ImageFormat.HEIC -> "Kvazaar"
     ImageFormat.JXL -> "libjxl"
 }
 
@@ -94,8 +95,8 @@ actual fun encodeImage(source: SourceImage, settings: ConvertSettings, checkCanc
     val original = decode(source.bytes)
     checkCancelled()
     var bitmap = original.convert(settings, checkCancelled)
-    // JPG has no transparency; without this, clear areas turn black.
-    if (settings.format == ImageFormat.JPG && bitmap.hasAlpha()) {
+    // JPG has no transparency, and Android writes none to HEIC; without this, clear areas turn black.
+    if (settings.format in setOf(ImageFormat.JPG, ImageFormat.HEIC) && bitmap.hasAlpha()) {
         val opaque = Bitmap.createBitmap(bitmap.width, bitmap.height, Bitmap.Config.ARGB_8888)
         Canvas(opaque).apply {
             drawColor(Color.WHITE)
@@ -114,7 +115,7 @@ actual fun encodeImage(source: SourceImage, settings: ConvertSettings, checkCanc
         // For lossless WEBP the number is the effort. More takes many seconds and saves little.
         ImageFormat.WEBP -> bitmap.compress(webpFormat(lossless), if (lossless) 30 else settings.quality).withTags(tags)
         ImageFormat.AVIF -> bitmap.encode(Codecs.AVIF, settings.quality, lossless, tags)
-        ImageFormat.HEIC -> bitmap.encode(Codecs.HEIC, settings.quality, lossless, tags)
+        ImageFormat.HEIC -> bitmap.encodeHeic(settings.quality, tags, checkCancelled)
         ImageFormat.JXL -> bitmap.encode(Codecs.JXL, settings.quality, lossless, tags)
     }
 }
@@ -169,6 +170,17 @@ private fun webpFormat(lossless: Boolean): Bitmap.CompressFormat = when {
 private fun Bitmap.encode(format: Int, quality: Int, lossless: Boolean, tags: Map<String, String>): ByteArray =
     Codecs.encode(format, toSrgb(), quality, lossless, exifData(tags))
 
+private fun Bitmap.encodeHeic(quality: Int, tags: Map<String, String>, checkCancelled: () -> Unit): ByteArray {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) throw IOException("This version of Android can't write HEIC")
+    val file = File.createTempFile("convert", null)
+    try {
+        toSrgb().writeHeic(file, quality, exifData(tags), checkCancelled)
+        return file.readBytes()
+    } finally {
+        file.delete()
+    }
+}
+
 /** The tags as a TIFF structure, or null if there are none. */
 private fun exifData(tags: Map<String, String>): ByteArray? {
     if (tags.isEmpty()) return null
@@ -192,14 +204,7 @@ private fun ByteArray.needsCodecs(): Boolean {
     if (isJxl()) return true
     if (text(4, 8) != "ftyp") return false
     // Before Android 14, AVIF goes through the video decoder, which can't read all of them.
-    val isAvif = "avif" in text(8, this[3].toInt() and 0xFF)
-    if (isAvif || Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return true
-    // The system ignores the transparency of HEIC pictures.
-    return try {
-        !Codecs.readInfo(this).opaque
-    } catch (_: IOException) {
-        false
-    }
+    return "avif" in text(8, this[3].toInt() and 0xFF)
 }
 
 /** Width and height after applying the Exif rotation. */
@@ -255,7 +260,6 @@ private fun decode(bytes: ByteArray, sample: Int = 1): Bitmap {
     openAnimation(bytes)?.use { animation -> return animation.newBitmap(sample).also { animation.read(sample, it) } }
     if (bytes.needsCodecs()) return decodeWithCodecs(bytes, sample)
     val options = BitmapFactory.Options().apply { inSampleSize = sample }
-    // Not every device has the decoder that HEIC needs.
     val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options) ?: return decodeWithCodecs(bytes, sample)
     val exif = readExif(bytes)
     if (exif.rotationDegrees == 0 && !exif.isFlipped) return bitmap

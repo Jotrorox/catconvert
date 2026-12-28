@@ -13,8 +13,9 @@ leaves out the location unless you ask for it. The desktop app, which also
 converts video and audio, lives on
 [`main`](https://github.com/Jotrorox/catconvert/tree/main).
 
-It writes the same formats on every device. Where the system has no encoder for
-one, or only on some devices, the app brings its own:
+It writes the same formats on every device, except for HEIC on some Android
+devices. Where the system has no encoder for one of the others, or only on some
+devices, the app brings its own:
 
 | Writes  | Android | iOS       | Lossless too        |
 | ------- | ------- | --------- | ------------------- |
@@ -23,12 +24,15 @@ one, or only on some devices, the app brings its own:
 | GIF     | own     | own       | no                  |
 | WEBP    | system  | libwebp   | Android 11+, iOS    |
 | AVIF    | libaom  | libaom    | yes                 |
-| HEIC    | Kvazaar | system    | no                  |
+| HEIC    | system* | system    | no                  |
 | JPEG XL | libjxl  | libjxl    | yes                 |
 
+\* Needs Android 9 and a device with an HEVC encoder. HEIC written on Android has no
+transparency; it turns white, as in JPG.
+
 All of them can be opened as well, also on versions of Android and iOS that can't
-read them on their own. The libraries come with the app under their own licenses,
-listed in its settings.
+read them on their own. Only HEIC needs a system that can, which Android 8 can't.
+The libraries come with the app under their own licenses, listed in its settings.
 
 Animated GIF, WEBP and JPEG XL files stay animated when converted to one of these
 three, on Android with libwebp for WEBP. The other formats keep the first picture,
@@ -36,9 +40,9 @@ which the app points out. GIF has at most 256 colors per picture, picked by the
 app's own encoder; more compression uses fewer. It holds no metadata, and shows
 pictures for at least 20 ms, so faster animations lose some of theirs.
 
-HEIC uses H.265 (HEVC), which is covered by patents. CatConvert ships the
-open-source Kvazaar encoder but no patent license; whether you need one depends
-on where and how you distribute the app.
+HEIC uses H.265 (HEVC), which is covered by patents. CatConvert therefore ships no
+HEVC encoder or decoder and leaves both to the system. Keep it that way when
+updating libheif: `codecs/CMakeLists.txt` turns its HEVC libraries off.
 
 ## Setup
 

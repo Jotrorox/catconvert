@@ -130,8 +130,7 @@ const char *catching(Block block) {
 Bytes encode(cat_format format, const cat_bitmap &bitmap, const cat_options &options) {
   switch (format) {
     case CAT_WEBP: return encode_webp(bitmap, options);
-    case CAT_AVIF: return encode_heif(bitmap, options, true);
-    case CAT_HEIC: return encode_heif(bitmap, options, false);
+    case CAT_AVIF: return encode_avif(bitmap, options);
     case CAT_JXL: return encode_jxl(bitmap, options);
     case CAT_GIF: return encode_gif(bitmap, options);
     default: throw Error("This format isn't built in");
@@ -182,7 +181,7 @@ const char *cat_encode(cat_format format, const cat_bitmap *bitmap, const cat_op
 const char *cat_read_info(const uint8_t *file, size_t file_size, cat_info *info) {
   *info = {};
   return catching([&] {
-    const Info read = is_jxl(file, file_size) ? read_jxl_info(file, file_size) : read_heif_info(file, file_size);
+    const Info read = is_jxl(file, file_size) ? read_jxl_info(file, file_size) : read_avif_info(file, file_size);
     info->width = read.width;
     info->height = read.height;
     info->opaque = read.opaque;
@@ -199,7 +198,7 @@ const char *cat_decode(const uint8_t *file, size_t file_size, int shrink, const 
     if (is_jxl(file, file_size)) {
       decode_jxl(file, file_size, shrink, *bitmap);
     } else {
-      decode_heif(file, file_size, shrink, *bitmap);
+      decode_avif(file, file_size, shrink, *bitmap);
     }
   });
 }

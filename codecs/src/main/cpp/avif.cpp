@@ -1,4 +1,4 @@
-// HEIC and AVIF. Both are HEIF files, which differ in how the picture in them is compressed.
+// AVIF. HEIC uses the same container, but the patented HEVC inside, so only the systems read and write it.
 #include <libheif/heif.h>
 
 #include <algorithm>
@@ -28,11 +28,6 @@ using Nclx = std::unique_ptr<heif_color_profile_nclx, Deleter<heif_nclx_color_pr
 using EncodingOptions = std::unique_ptr<heif_encoding_options, Deleter<heif_encoding_options_free>>;
 using DecodingOptions = std::unique_ptr<heif_decoding_options, Deleter<heif_decoding_options_free>>;
 
-/// Hardware decoders for HEVC stop at 4096 pixels or a little above. Larger pictures are cut into
-/// tiles, like the cameras of phones do.
-constexpr int kMaxHeicSize = 4096;
-constexpr int kTileSize = 1024;
-
 Nclx srgb_profile(bool lossless) {
   Nclx profile(heif_nclx_color_profile_alloc());
   check(heif_nclx_color_profile_set_color_primaries(profile.get(), heif_color_primaries_ITU_R_BT_709_5));
@@ -45,36 +40,25 @@ Nclx srgb_profile(bool lossless) {
   return profile;
 }
 
-Image make_image(const cat_bitmap &bitmap, int left, int top, int width, int height, int channels,
-                 const heif_color_profile_nclx *profile) {
+Image make_image(const cat_bitmap &bitmap, const heif_color_profile_nclx *profile) {
+  const int channels = channels_of(bitmap);
   heif_image *raw = nullptr;
-  check(heif_image_create(width, height, heif_colorspace_RGB,
+  check(heif_image_create(bitmap.width, bitmap.height, heif_colorspace_RGB,
                           channels == 4 ? heif_chroma_interleaved_RGBA : heif_chroma_interleaved_RGB, &raw));
   Image image(raw);
-  check(heif_image_add_plane(raw, heif_channel_interleaved, width, height, 8));
+  check(heif_image_add_plane(raw, heif_channel_interleaved, bitmap.width, bitmap.height, 8));
   size_t row_bytes = 0;
   uint8_t *pixels = heif_image_get_plane2(raw, heif_channel_interleaved, &row_bytes);
   if (!pixels) throw std::bad_alloc();
-  copy_part(bitmap, left, top, width, height, channels, pixels, row_bytes);
+  copy_part(bitmap, 0, 0, bitmap.width, bitmap.height, channels, pixels, row_bytes);
   check(heif_image_set_nclx_color_profile(raw, profile));
   return image;
 }
 
-/// The Kvazaar encoder of libheif maps quality linearly to all quantizers from 0 to 51. The best third
-/// of them makes huge files without looking any better. This gives files about as large as AVIF's.
-int heic_quality(int quality) {
-  const int quantizer = 16 + (100 - quality) / 3;
-  return 100 - quantizer * 100 / 51;
-}
-
-Encoder make_encoder(heif_context *context, const cat_options &options, bool avif) {
+Encoder make_encoder(heif_context *context, const cat_options &options) {
   heif_encoder *raw = nullptr;
-  check(heif_context_get_encoder_for_format(context, avif ? heif_compression_AV1 : heif_compression_HEVC, &raw));
+  check(heif_context_get_encoder_for_format(context, heif_compression_AV1, &raw));
   Encoder encoder(raw);
-  if (!avif) {
-    check(heif_encoder_set_lossy_quality(raw, heic_quality(options.quality)));
-    return encoder;
-  }
   check(heif_encoder_set_parameter_integer(raw, "threads", std::min(thread_count(), 16)));
   check(heif_encoder_set_parameter_boolean(raw, "auto-tiles", true));
   if (options.lossless) {
@@ -134,11 +118,10 @@ bool is_srgb(const heif_image_handle *handle) {
 
 }  // namespace
 
-Bytes encode_heif(const cat_bitmap &bitmap, const cat_options &options, bool avif) {
+Bytes encode_avif(const cat_bitmap &bitmap, const cat_options &options) {
   const Context context(heif_context_alloc());
-  const Encoder encoder = make_encoder(context.get(), options, avif);
-  const Nclx profile = srgb_profile(avif && options.lossless);
-  const int channels = channels_of(bitmap);
+  const Encoder encoder = make_encoder(context.get(), options);
+  const Nclx profile = srgb_profile(options.lossless);
 
   const EncodingOptions encoding(heif_encoding_options_alloc());
   encoding->output_nclx_profile = profile.get();
@@ -147,25 +130,9 @@ Bytes encode_heif(const cat_bitmap &bitmap, const cat_options &options, bool avi
   encoding->color_conversion_options.only_use_preferred_chroma_algorithm = 1;
 
   heif_image_handle *raw = nullptr;
-  Handle handle;
-  if (avif || std::max(bitmap.width, bitmap.height) <= kMaxHeicSize) {
-    const Image image = make_image(bitmap, 0, 0, bitmap.width, bitmap.height, channels, profile.get());
-    check(heif_context_encode_image(context.get(), image.get(), encoder.get(), encoding.get(), &raw));
-    handle.reset(raw);
-  } else {
-    const int columns = (bitmap.width + kTileSize - 1) / kTileSize;
-    const int rows = (bitmap.height + kTileSize - 1) / kTileSize;
-    check(heif_context_add_grid_image(context.get(), bitmap.width, bitmap.height, columns, rows, encoding.get(), &raw));
-    handle.reset(raw);
-    for (int y = 0; y < rows; y++) {
-      for (int x = 0; x < columns; x++) {
-        const Image tile =
-            make_image(bitmap, x * kTileSize, y * kTileSize, kTileSize, kTileSize, channels, profile.get());
-        check(heif_context_add_image_tile(context.get(), raw, x, y, tile.get(), encoder.get()));
-      }
-    }
-    check(heif_context_set_primary_image(context.get(), raw));
-  }
+  const Image image = make_image(bitmap, profile.get());
+  check(heif_context_encode_image(context.get(), image.get(), encoder.get(), encoding.get(), &raw));
+  const Handle handle(raw);
 
   if (options.exif_size > 0) {
     // Android only finds the TIFF structure behind the header that JPG files have there too.
@@ -189,7 +156,7 @@ Bytes encode_heif(const cat_bitmap &bitmap, const cat_options &options, bool avi
   return file;
 }
 
-Info read_heif_info(const uint8_t *file, size_t size) {
+Info read_avif_info(const uint8_t *file, size_t size) {
   const Context context = open(file, size);
   const Handle handle = primary_image(context.get());
   Info info;
@@ -201,7 +168,7 @@ Info read_heif_info(const uint8_t *file, size_t size) {
   return info;
 }
 
-void decode_heif(const uint8_t *file, size_t size, int shrink, const cat_bitmap &bitmap) {
+void decode_avif(const uint8_t *file, size_t size, int shrink, const cat_bitmap &bitmap) {
   const Context context = open(file, size);
   const Handle handle = primary_image(context.get());
   const DecodingOptions decoding(heif_decoding_options_alloc());

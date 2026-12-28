@@ -118,7 +118,7 @@ void copy_part(const cat_bitmap &bitmap, int left, int top, int width, int heigh
 void write_shrunk(const Pixels &pixels, int shrink, const cat_bitmap &bitmap);
 
 Bytes encode_webp(const cat_bitmap &bitmap, const cat_options &options);
-Bytes encode_heif(const cat_bitmap &bitmap, const cat_options &options, bool avif);
+Bytes encode_avif(const cat_bitmap &bitmap, const cat_options &options);
 Bytes encode_jxl(const cat_bitmap &bitmap, const cat_options &options);
 Bytes encode_gif(const cat_bitmap &bitmap, const cat_options &options);
 
@@ -132,8 +132,8 @@ std::unique_ptr<Reader> read_gif(const uint8_t *file, size_t size);
 bool is_webp(const uint8_t *file, size_t size);
 std::unique_ptr<Reader> read_webp(const uint8_t *file, size_t size);
 
-Info read_heif_info(const uint8_t *file, size_t size);
-void decode_heif(const uint8_t *file, size_t size, int shrink, const cat_bitmap &bitmap);
+Info read_avif_info(const uint8_t *file, size_t size);
+void decode_avif(const uint8_t *file, size_t size, int shrink, const cat_bitmap &bitmap);
 
 bool is_jxl(const uint8_t *file, size_t size);
 Info read_jxl_info(const uint8_t *file, size_t size);

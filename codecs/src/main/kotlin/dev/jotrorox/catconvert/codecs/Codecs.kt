@@ -11,9 +11,8 @@ object Codecs {
     // Keep in sync with cat_format in codecs.h.
     const val WEBP = 0
     const val AVIF = 1
-    const val HEIC = 2
-    const val JXL = 3
-    const val GIF = 4
+    const val JXL = 2
+    const val GIF = 3
 
     /** Loads the library for the classes below. */
     internal fun load() = Unit
@@ -37,7 +36,7 @@ object Codecs {
     @JvmStatic
     external fun encode(format: Int, bitmap: Bitmap, quality: Int, lossless: Boolean, exif: ByteArray?): ByteArray
 
-    /** Reads a HEIC, AVIF or JPEG XL file. */
+    /** Reads an AVIF or JPEG XL file. */
     @JvmStatic
     external fun readInfo(file: ByteArray): Info
 

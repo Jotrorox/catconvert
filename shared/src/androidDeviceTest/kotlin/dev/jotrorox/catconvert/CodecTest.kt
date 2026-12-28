@@ -74,7 +74,21 @@ class CodecTest {
     }
 
     @Test
-    fun splitsLargeHeicPictures() {
+    fun heicMovesNoEdges() {
+        // The edge is between two of the blocks of 2 × 2 pixels that share a colour. Video encoders
+        // only take some sizes, and the rest must not be stretched to one of these.
+        for ((width, height) in listOf(8 to 4, 200 to 100, 504 to 34, 516 to 1026, 1500 to 1000)) {
+            val file = encodeImage(source, settings.copy(ImageFormat.HEIC, width = width, height = height, scaling = Scaling.NEAREST))
+            val bitmap = BitmapFactory.decodeByteArray(file, 0, file.size)
+            for (y in listOf(0, height - 1)) {
+                assertRed(bitmap.getPixel(width / 2 - 1, y), "Left of the edge, $width × $height")
+                assertTrue(bitmap.getPixel(width / 2, y) and 0xFF > 200, "Right of the edge, $width × $height")
+            }
+        }
+    }
+
+    @Test
+    fun writesLargeHeicPictures() {
         val large = settings.copy(format = ImageFormat.HEIC, width = 4500, height = 1500, scaling = Scaling.NEAREST)
         val file = encodeImage(source, large)
         for (shrink in listOf(PREVIEW_SIZE, 100)) {
@@ -82,16 +96,16 @@ class CodecTest {
             val pixels = IntArray(preview.width * preview.height).also { preview.readPixels(it) }
             assertRed(pixels[0], "Top left")
             assertRed(pixels[pixels.size - preview.width], "Bottom left")
-            assertEquals(0, pixels.last() ushr 24)
+            assertTrue(pixels.last() and 0xFF > 230, "Bottom right")
         }
         assertEquals(4500 to 1500, openImage(file).run { width to height })
     }
 
     @Test
-    fun onlyJpgLosesTransparency() {
+    fun onlyJpgAndHeicLoseTransparency() {
         for (format in writableFormats) {
             val pixel = convert(settings.copy(format = format)).pixel(180, 20)
-            assertEquals(if (format == ImageFormat.JPG) 255 else 0, pixel ushr 24, "$format")
+            assertEquals(if (format in setOf(ImageFormat.JPG, ImageFormat.HEIC)) 255 else 0, pixel ushr 24, "$format")
         }
     }
 

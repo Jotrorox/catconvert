@@ -38,9 +38,7 @@ import org.jetbrains.compose.resources.stringResource
 private val libraries = mapOf(
     "Brotli" to "MIT",
     "Highway" to "Apache 2.0",
-    "Kvazaar" to "BSD",
     "libaom" to "BSD",
-    "libde265" to "LGPL 3",
     "libheif" to "LGPL 3",
     "libjxl" to "BSD",
     "libwebp" to "BSD",

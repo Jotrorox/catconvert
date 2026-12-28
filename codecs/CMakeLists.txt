@@ -41,12 +41,6 @@ download(skcms https://github.com/google/skcms/archive/96d9171c94b937a1b5f0293de
   9bb4b5bba0b7c04f6c2bce9ff713d61e23c9a20c4945161ae16290498ad74627)
 download(webp https://storage.googleapis.com/downloads.webmproject.org/releases/webp/libwebp-1.6.0.tar.gz
   e4ab7009bf0629fd11982d4c2aa83964cf244cffba7347ecd39019a9e38c4564)
-if(ANDROID)
-  download(de265 https://github.com/strukturag/libde265/releases/download/v1.1.3/libde265-1.1.3.tar.gz
-    554228bd17788c99a7e63b37ab5634722190e6e2bf60c1dcb01cef328e133905)
-  download(kvazaar https://github.com/ultravideo/kvazaar/releases/download/v2.3.2/kvazaar-2.3.2.tar.gz
-    b95d2e20f2b0d8d7ed320055740be2e7a730abe28b153b5a788cfca371cc38b2)
-endif()
 
 # ---- Libraries ----
 
@@ -157,18 +151,15 @@ set(HEIF_ARGS
   -DWITH_X265=OFF
   -DWITH_OpenH264_DECODER=OFF
 )
-if(ANDROID)
-  library(de265 LIBS de265 ARGS -DENABLE_SDL=OFF)
-  library(kvazaar LIBS kvazaar
-    PATCH ${CMAKE_COMMAND} -P ${CMAKE_CURRENT_SOURCE_DIR}/kvazaar.cmake
-    ARGS -DBUILD_TESTS=OFF -DBUILD_KVAZAAR_BINARY=OFF)
-  library(heif LIBS heif DEPENDS aom de265 kvazaar ARGS ${HEIF_ARGS} -DWITH_KVAZAAR=ON)
-  set(LIBRARIES heif aom kvazaar de265)
-else()
-  # iOS writes HEIC and reads AVIF and HEIC itself.
-  library(heif LIBS heif DEPENDS aom ARGS ${HEIF_ARGS} -DWITH_LIBDE265=OFF -DWITH_AOM_DECODER=OFF)
-  set(LIBRARIES heif aom)
+# HEVC, which HEIC uses, is covered by patents, so the app must not bring an encoder or decoder
+# for it. The systems have their own.
+list(APPEND HEIF_ARGS -DWITH_LIBDE265=OFF -DWITH_KVAZAAR=OFF)
+if(NOT ANDROID)
+  # iOS reads AVIF itself.
+  list(APPEND HEIF_ARGS -DWITH_AOM_DECODER=OFF)
 endif()
+library(heif LIBS heif DEPENDS aom ARGS ${HEIF_ARGS})
+set(LIBRARIES heif aom)
 list(APPEND LIBRARIES webpdemux webpmux webp sharpyuv jxl jxl_cms jxl_threads hwy brotlienc brotlidec brotlicommon)
 set(PROJECTS heif webp jxl)
 list(TRANSFORM LIBRARIES REPLACE "(.+)" "${PREFIX}/lib/lib\\1.a")
@@ -177,7 +168,7 @@ list(TRANSFORM LIBRARIES REPLACE "(.+)" "${PREFIX}/lib/lib\\1.a")
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_VISIBILITY_PRESET hidden)
-set(OUR_SOURCES src/main/cpp/codecs.cpp src/main/cpp/gif.cpp src/main/cpp/heif.cpp src/main/cpp/jxl.cpp
+set(OUR_SOURCES src/main/cpp/codecs.cpp src/main/cpp/gif.cpp src/main/cpp/avif.cpp src/main/cpp/jxl.cpp
   src/main/cpp/webp.cpp)
 
 if(ANDROID)

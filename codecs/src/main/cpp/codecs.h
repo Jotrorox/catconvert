@@ -20,9 +20,8 @@ extern "C" {
 typedef enum {
   CAT_WEBP = 0,
   CAT_AVIF = 1,
-  CAT_HEIC = 2, /* Android only */
-  CAT_JXL = 3,
-  CAT_GIF = 4,
+  CAT_JXL = 2,
+  CAT_GIF = 3,
 } cat_format;
 
 typedef enum {
@@ -44,7 +43,7 @@ typedef struct {
 typedef struct {
   /* 0 to 100. In a GIF it sets the number of colours. */
   int quality;
-  /* Not possible in HEIC and GIF. */
+  /* Not possible in GIF. */
   bool lossless;
   /* What to put in the file, or null: a TIFF structure, and an XML document. GIF has room for neither. */
   const uint8_t *exif;
@@ -57,7 +56,7 @@ typedef struct {
   int width;
   int height;
   bool opaque;
-  /* False when the colours of a HEIC or AVIF file would need a conversion, which
+  /* False when the colours of an AVIF file would need a conversion, which
    * cat_decode() doesn't do. JPEG XL files are always converted. */
   bool srgb;
   /* A TIFF structure, or null. */
@@ -71,7 +70,7 @@ typedef struct {
 const char *cat_encode(cat_format format, const cat_bitmap *bitmap, const cat_options *options,
                        uint8_t **file, size_t *file_size);
 
-/* Reads HEIC, AVIF and JPEG XL files. The caller passes *info to cat_free_info(). */
+/* Reads AVIF and JPEG XL files. The caller passes *info to cat_free_info(). */
 const char *cat_read_info(const uint8_t *file, size_t file_size, cat_info *info);
 
 /* Fills the bitmap with the image, shrunk to 1/shrink of its size rounded up. */
