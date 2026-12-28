@@ -1,6 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
-  <!-- App icon: assets/logo.svg on a rounded tile (macOS icon grid: 824px tile, 100px margin).
-       Regenerate the bundle icons with: mise run icons -->
+  <!-- App icon: assets/logo.svg on a rounded tile (macOS icon grid: 824px tile, 100px margin). -->
   <rect x="100" y="100" width="824" height="824" rx="185" fill="#fff6f3"/>
   <g transform="translate(512 512) scale(2.75) translate(-128 -120)">
     <path fill="#1d1a1b" d="M130.42 91.44A66 66 0 1 0 130.42 192.56A16.5 16.5 0 0 0 109.21 167.28A33 33 0 1 1 109.21 116.72A16.5 16.5 0 0 0 130.42 91.44Z"/>
