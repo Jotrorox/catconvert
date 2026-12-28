@@ -1,4 +1,5 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import org.jetbrains.kotlin.gradle.targets.native.tasks.KotlinNativeSimulatorTest
 
 plugins {
     alias(libs.plugins.kotlinMultiplatform)
@@ -73,6 +74,7 @@ kotlin {
             implementation(libs.androidx.activity.compose)
             implementation(libs.androidx.exifinterface)
             implementation(libs.androidx.media3.effect)
+            implementation(libs.androidx.media3.exoplayer)
             implementation(libs.androidx.media3.transformer)
             implementation(projects.codecs)
         }
@@ -85,6 +87,19 @@ kotlin {
             implementation(libs.kotlinx.coroutines.test)
         }
     }
+}
+
+// Videos only play in a simulator that has started, not in the bare process the tests get otherwise.
+val iosTest = tasks.named<KotlinNativeSimulatorTest>("iosSimulatorArm64Test")
+val startSimulator = tasks.register<Exec>("startSimulator") {
+    description = "Starts the simulator for the iOS tests, unless it runs already"
+    val simulator = iosTest.flatMap { it.device }
+    executable = "xcrun"
+    argumentProviders.add { listOf("simctl", "bootstatus", simulator.get(), "-b") }
+}
+iosTest.configure {
+    dependsOn(startSimulator)
+    standalone = false
 }
 
 compose.resources {

@@ -47,6 +47,8 @@ class OpenedEntry(
     val original: Picture? = null,
     /** Null while it loads. */
     val result: Picture? = null,
+    /** The result, if it is a video. */
+    val clip: VideoClip? = null,
 )
 
 class ConverterViewModel(private val storage: Storage, private val device: Device) : ViewModel() {
@@ -88,6 +90,23 @@ class ConverterViewModel(private val storage: Storage, private val device: Devic
     /** The last known picture of a video, for as long as [original] loads another one. */
     var videoPreview by mutableStateOf<ImageBitmap?>(null)
         private set
+
+    /** What the settings keep of an open video, as it will look and sound. Null for photos. */
+    val clip: VideoClip?
+        get() {
+            val photo = photo?.takeIf { it.video != null } ?: return null
+            val video = settings?.video ?: return null
+            // A photo can come from anywhere in the video.
+            val isPhoto = video.output == VideoOutput.PHOTO
+            return VideoClip(
+                path = photo.path,
+                size = photo.editedSize,
+                start = if (isPhoto) 0 else video.start,
+                end = if (isPhoto) photo.video!!.duration else video.end,
+                edit = photo.edit,
+                isMuted = video.mute || video.output == VideoOutput.ANIMATION,
+            )
+        }
 
     /** [photo] converted with the current settings, exactly as it will be saved. Of a video, only a moment. */
     var result by mutableStateOf<Picture?>(null)
@@ -814,6 +833,14 @@ class ConverterViewModel(private val storage: Storage, private val device: Devic
                 }
             }
             val video = settings.video
+            val clip = if (!settings.writesVideo) null else attempt {
+                withContext(worker) {
+                    val path = entry.path(entry.name)
+                    openVideo(path).run { VideoClip(path, size, start = 0, end = duration, isMuted = !hasSound) }
+                }
+            }
+            // It can play already while the pictures to compare are loading.
+            if (clip != null) openedEntry = OpenedEntry(entry, clip = clip)
             val result = picture(entry.name, Edit(), entry.size, time = if (settings.writesVideo) 0 else null)
             if (result == null) {
                 message = Message.OPEN_FAILED
@@ -822,12 +849,12 @@ class ConverterViewModel(private val storage: Storage, private val device: Devic
             }
             // An animation only plays without the still picture of its video.
             if (!entry.hasOriginal || video?.output == VideoOutput.ANIMATION) {
-                openedEntry = OpenedEntry(entry, original = null, result)
+                openedEntry = OpenedEntry(entry, original = null, result, clip)
                 return@launch
             }
             val time = if (video?.output == VideoOutput.PHOTO) video.position else video?.start
             val original = picture(entry.originalFile, settings.edit, entry.originalSize, time)
-            openedEntry = OpenedEntry(entry, original, result)
+            openedEntry = OpenedEntry(entry, original, result, clip)
         }
     }
 

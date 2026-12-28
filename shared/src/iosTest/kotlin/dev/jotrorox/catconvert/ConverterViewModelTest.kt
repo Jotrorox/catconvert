@@ -106,9 +106,14 @@ class ConverterViewModelTest {
         withTimeout(20.seconds) { while (!condition()) delay(5.milliseconds) }
     }
 
+    /** The tests look on from another thread, so they can also see the moment before the photos are there. */
+    private val ConverterViewModel.isLoaded: Boolean
+        get() = opening == null && !isConverting &&
+            (result != null || conversionFailed || message == Message.OPEN_FAILED)
+
     private suspend fun ConverterViewModel.openAll(vararg images: IncomingImage) {
         open(images.toList())
-        waitUntil { opening == null && !isConverting }
+        waitUntil { isLoaded }
     }
 
     @Test
@@ -199,6 +204,7 @@ class ConverterViewModelTest {
         restarted.openEntry(entry)
         waitUntil { restarted.openedEntry?.original != null }
         val opened = restarted.openedEntry!!
+        assertNull(opened.clip)
         assertEquals(IntSize(40, 60) to IntSize(20, 30), opened.original!!.size to opened.result!!.size)
         val part = restarted.decode(opened.original!!, IntRect(10, 20, 30, 60), 1000)!!
         assertEquals(20 to 40, part.width to part.height)
@@ -211,7 +217,7 @@ class ConverterViewModelTest {
         }
 
         restarted.convertAgain(entry)
-        waitUntil { restarted.opening == null && !restarted.isConverting }
+        waitUntil { restarted.isLoaded }
         assertNull(restarted.openedEntry)
         val photo = restarted.photo!!
         assertEquals("a.png" to "small", photo.name to restarted.nameOf(photo))
@@ -289,6 +295,7 @@ class ConverterViewModelTest {
         model.openAll(broken)
         assertEquals(Message.OPEN_FAILED, model.message)
         assertTrue(model.photos.isEmpty() && !model.canGoBack)
+        model.message = null
 
         model.openAll(image("a.png", 2000, 2000), image("b.png", 2000, 2000))
         model.startExport(SaveTarget.LIBRARY)
@@ -353,9 +360,12 @@ class ConverterViewModelTest {
         restarted.openEntry(entry)
         waitUntil { restarted.openedEntry?.original != null }
         assertEquals(IntSize(44, 80), restarted.openedEntry!!.result!!.size)
+        val played = restarted.openedEntry!!.clip!!
+        assertEquals("${storage.historyFolder}/${entry.folder}/clip.mp4", played.path)
+        assertTrue(played.size == IntSize(44, 80) && played.duration in 900..1100 && played.isMuted, "$played")
 
         restarted.convertAgain(entry)
-        waitUntil { restarted.opening == null && !restarted.isConverting }
+        waitUntil { restarted.isLoaded }
         assertEquals(model.history.single().settings, restarted.settings)
         assertEquals("clip", restarted.nameOf(restarted.photo!!))
         // The history still has its own copy.
@@ -367,7 +377,13 @@ class ConverterViewModelTest {
     fun makesAnimationsAndPhotosFromAVideo() = runTest {
         val model = ConverterViewModel(storage, device)
         model.openAll(video)
+        assertTrue(!model.clip!!.isMuted)
+        model.trim(0, 1000)
         model.setOutput(VideoOutput.ANIMATION)
+        model.applyEdit(Edit(turns = 1))
+        assertEquals(VideoClip(model.photo!!.path, IntSize(160, 90), 0, 1000, Edit(turns = 1), isMuted = true), model.clip)
+        model.applyEdit(Edit())
+        model.trim(0, 2000)
         waitUntil { !model.isConverting }
         assertEquals(ImageFormat.GIF, model.settings!!.format)
         assertTrue(model.result!!.run { animation != null && isEstimate && fileSize > bytes.size })

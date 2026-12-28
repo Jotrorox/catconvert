@@ -65,6 +65,10 @@ only offered on Android devices with an encoder for it. HDR videos get normal co
 Videos are converted one at a time, and read from their file, never as a whole into
 memory. The preview converts only about a second and estimates the size from that.
 
+The play button on the preview plays the chosen part of the original as it is
+trimmed, cropped, rotated and muted. A converted video in the history plays when it
+is opened, and can still be compared with the original.
+
 Conversions of videos and batches go on after leaving the app. Android shows their
 progress in a notification. iOS 26 and newer can show it as well; older versions
 give the app about half a minute. When iOS interrupts a video, the app starts that

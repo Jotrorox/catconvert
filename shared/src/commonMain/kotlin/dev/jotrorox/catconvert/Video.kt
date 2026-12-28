@@ -29,6 +29,8 @@ data class VideoInfo(
     /** Whether it has brighter colours than the app can write. */
     val isHdr: Boolean,
 ) {
+    val size: IntSize get() = IntSize(width, height)
+
     /** The time of a picture. The last one starts a little before the end of the video. */
     fun pictureAt(time: Long): Long = time.coerceAtMost(duration - (1000 / frameRate).roundToLong()).coerceAtLeast(0)
 }

@@ -147,6 +147,7 @@ fun ConverterScreen(model: ConverterViewModel) {
             fileSize = photo.fileSize,
             result = model.result,
             isConverting = model.isConverting,
+            clip = model.clip,
             onZoom = { model.isComparing = model.original != null },
         )
         if (model.conversionFailed) ErrorText(stringResource(Res.string.error_convert))

@@ -130,7 +130,7 @@ actual fun readVideoPicture(path: String, time: Long): ByteArray =
     readBitmap(path, time).toSrgb().compress(Bitmap.CompressFormat.PNG, 100)
 
 actual fun decodeVideoPicture(path: String, time: Long, edit: Edit, maxSize: Int): ImageBitmap {
-    val size = openVideo(path).run { IntSize(width, height) }
+    val size = openVideo(path).size
     val editedSize = edit.size(size.width, size.height)
     val scale = min(1.0, maxSize.toDouble() / max(editedSize.width, editedSize.height))
     val longest = (max(size.width, size.height) * scale).roundToInt().coerceAtLeast(1)
@@ -172,7 +172,7 @@ internal suspend fun Context.writeVideo(
         .setMuxerFactory(muxer)
         .build()
     val hasSound = info.hasSound && !video.mute
-    transformer.run(composition(path, info, video, hasSound, edits(settings, info, settings.videoSize)), output, onProgress)
+    transformer.run(composition(path, info, video, hasSound, edits(settings.edit, info.size, settings.videoSize)), output, onProgress)
 }
 
 /**
@@ -241,19 +241,18 @@ private fun composition(
 
 /** Turns, mirrors, crops and scales the upright pictures to [size]. */
 @OptIn(UnstableApi::class)
-private fun edits(settings: ConvertSettings, info: VideoInfo, size: IntSize): List<Effect> = buildList {
-    val edit = settings.edit
+internal fun edits(edit: Edit, original: IntSize, size: IntSize): List<Effect> = buildList {
     // Media3 turns the other way round.
     if (edit.turns != 0) add(ScaleAndRotateTransformation.Builder().setRotationDegrees(360f - 90 * edit.turns).build())
     if (edit.mirrored) add(ScaleAndRotateTransformation.Builder().setScale(-1f, 1f).build())
-    val turned = edit.turnedSize(info.width, info.height)
+    val turned = edit.turnedSize(original.width, original.height)
     edit.crop?.let {
         // From -1 at the left and the bottom to 1.
         fun x(pixels: Int) = 2f * pixels / turned.width - 1
         fun y(pixels: Int) = 1 - 2f * pixels / turned.height
         add(Crop(x(it.left), x(it.right), y(it.bottom), y(it.top)))
     }
-    val edited = edit.size(info.width, info.height)
+    val edited = edit.size(original.width, original.height)
     val presentation = Presentation.createForWidthAndHeight(size.width, size.height, Presentation.LAYOUT_STRETCH_TO_FIT)
     // Without this, thin lines flicker in small pictures.
     val isMuchSmaller = size.width * 2 <= edited.width || size.height * 2 <= edited.height
@@ -304,7 +303,7 @@ internal suspend fun Context.writeAnimation(
         AnimationWriter(newAnimationEncoder(settings, plays = 0, animationExif(settings)), size, part).use { writer ->
             // OpenGL hands over the lowest row first.
             val flip = ScaleAndRotateTransformation.Builder().setScale(1f, -1f).build()
-            val effects = edits(settings, info, size) + flip + GlEffect { _, _ -> writer.shader() }
+            val effects = edits(settings.edit, info.size, size) + flip + GlEffect { _, _ -> writer.shader() }
             val analyzer = ExperimentalAnalyzerModeFactory.buildAnalyzer(
                 this@writeAnimation,
                 Transformer.Builder(this@writeAnimation).setLooper(mainLooper).setAssetLoaderFactory(decoders).build(),

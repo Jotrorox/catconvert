@@ -61,7 +61,7 @@ import org.jetbrains.compose.resources.stringResource
 
 /**
  * The original on the left and the result on the right of a line that can be dragged. Animations play together.
- * A tap calls [onZoom] for a closer look.
+ * A tap calls [onZoom] for a closer look. A video can be played as [clip].
  */
 @Composable
 fun ComparePreview(
@@ -71,8 +71,18 @@ fun ComparePreview(
     fileSize: Long,
     result: Picture?,
     isConverting: Boolean,
+    clip: VideoClip?,
     onZoom: () -> Unit,
 ) {
+    // Other settings stop the video, so that their result can be seen.
+    var isWatching by remember(clip) { mutableStateOf(false) }
+    if (clip != null && isWatching) {
+        Column {
+            PlayerView(clip, Modifier.fillMaxWidth().height(272.dp), onCompare = { isWatching = false })
+            FileSizes(fileSize, result, isConverting, Modifier.padding(top = 4.dp))
+        }
+        return
+    }
     var split by rememberSaveable { mutableFloatStateOf(0.5f) }
     var isPlaying by rememberSaveable { mutableStateOf(true) }
     val shown = shownImages(original, result, isPlaying)
@@ -119,6 +129,7 @@ fun ComparePreview(
             }
             Row(Modifier.align(Alignment.TopEnd).padding(8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 if (original?.animation != null) PlayButton(isPlaying) { isPlaying = !isPlaying }
+                if (clip != null) PlayButton(isPlaying = false) { isWatching = true }
                 val label = stringResource(Res.string.zoom)
                 IconAction(Res.drawable.ic_zoom, label, onZoom, floating = true, enabled = original != null)
             }

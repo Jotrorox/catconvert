@@ -45,6 +45,7 @@ import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.progressBarRangeInfo
@@ -80,6 +81,7 @@ fun CompareScreen(model: ConverterViewModel) {
         originalSize = photo.fileSize,
         result = model.result,
         isConverting = model.isConverting,
+        clip = model.clip,
         decode = model::decode,
         onClose = { model.isComparing = false },
     ) {
@@ -97,6 +99,8 @@ fun EntryScreen(model: ConverterViewModel, opened: OpenedEntry) {
         originalSize = entry.originalSize.takeIf { entry.hasOriginal },
         result = opened.result,
         isConverting = false,
+        clip = opened.clip,
+        startsPlaying = true,
         decode = model::decode,
         onClose = model::closeEntry,
     ) {
@@ -129,17 +133,31 @@ private fun CompareColumn(
     originalSize: Long?,
     result: Picture?,
     isConverting: Boolean,
+    /** What can be played instead of comparing the pictures. */
+    clip: VideoClip?,
     decode: Decode,
     onClose: () -> Unit,
+    startsPlaying: Boolean = false,
     controls: @Composable ColumnScope.() -> Unit,
 ) {
+    var isWatching by rememberSaveable(clip) { mutableStateOf(startsPlaying) }
     var zoom by rememberSaveable(stateSaver = ZoomSaver) { mutableStateOf(Zoom()) }
     var area by remember { mutableStateOf(IntSize.Zero) }
     // 100 % is one pixel of the file that is saved for each pixel of the screen.
     val size = (result ?: original)?.size
     val viewport = if (size == null || area == IntSize.Zero) null else Viewport(size.toSize(), area.toSize(), zoom)
+    val isWatched = clip != null && isWatching
+    var isLow by remember { mutableStateOf(false) }
+    val density = LocalDensity.current
 
-    Column(Modifier.fillMaxSize().aboveTabBar().padding(bottom = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .onSizeChanged { isLow = it.height < with(density) { 480.dp.toPx() } }
+            .aboveTabBar()
+            .padding(bottom = 16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 text = title,
@@ -152,18 +170,26 @@ private fun CompareColumn(
         }
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
             Box(Modifier.fillMaxSize().padding(bottom = HANDLE_RADIUS).onSizeChanged { area = it })
-            if (viewport == null) {
+            if (clip != null && isWatching) {
+                val compare = { isWatching = false }
+                PlayerView(clip, Modifier.fillMaxSize(), onCompare = compare.takeIf { original != null })
+            } else if (viewport == null) {
                 Spinner()
             } else {
                 ZoomedPictures(original, result, viewport, decode, onZoom = { zoom = it })
+                if (clip != null) {
+                    Box(Modifier.align(Alignment.TopEnd).padding(8.dp)) { PlayButton(isPlaying = false) { isWatching = true } }
+                }
             }
         }
+        // On a phone on its side, a video needs all of the height.
+        if (isWatched && isLow) return@Column
         Column(
             modifier = Modifier.widthIn(max = 520.dp).padding(horizontal = 20.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             FileSizes(originalSize, result, isConverting)
-            if (viewport != null) ZoomChips(viewport, onZoom = { zoom = it })
+            if (viewport != null && !isWatched) ZoomChips(viewport, onZoom = { zoom = it })
             controls()
         }
     }

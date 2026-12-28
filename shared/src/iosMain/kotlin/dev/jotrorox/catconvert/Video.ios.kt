@@ -213,7 +213,14 @@ private fun <T> withPicture(path: String, time: Long, maxSize: Int?, block: (CGI
     }
 }
 
-private fun milliseconds(time: Long): CValue<CMTime> = CMTimeMake(time, 1000)
+internal fun milliseconds(time: Long): CValue<CMTime> = CMTimeMake(time, 1000)
+
+/** Shows a clip with its edit. */
+internal fun playedComposition(clip: VideoClip): AVVideoComposition {
+    val video = Video(clip.path)
+    val frameRate = video.track.nominalFrameRate.takeIf { it > 0 } ?: 30f
+    return composition(video, clip.edit, clip.size, frameRate, keepTimes = true)
+}
 
 /** Turns, mirrors, crops and scales the pictures of [video] to [size], with the colours of normal videos. */
 private fun composition(video: Video, edit: Edit, size: IntSize, frameRate: Float, keepTimes: Boolean): AVVideoComposition {
