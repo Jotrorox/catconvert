@@ -9,9 +9,14 @@ object Codecs {
     }
 
     // Keep in sync with cat_format in codecs.h.
+    const val WEBP = 0
     const val AVIF = 1
     const val HEIC = 2
     const val JXL = 3
+    const val GIF = 4
+
+    /** Loads the library for the classes below. */
+    internal fun load() = Unit
 
     class Info(
         /** The size of the upright image. */

@@ -5,19 +5,30 @@ package dev.jotrorox.catconvert
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.unit.IntSize
+import cnames.structs.cat_reader
+import cnames.structs.cat_writer
 import dev.jotrorox.catconvert.codecs.CAT_AVIF
 import dev.jotrorox.catconvert.codecs.CAT_BGRA
+import dev.jotrorox.catconvert.codecs.CAT_GIF
 import dev.jotrorox.catconvert.codecs.CAT_JXL
 import dev.jotrorox.catconvert.codecs.CAT_WEBP
+import dev.jotrorox.catconvert.codecs.cat_animation
 import dev.jotrorox.catconvert.codecs.cat_bitmap
+import dev.jotrorox.catconvert.codecs.cat_close_reader
+import dev.jotrorox.catconvert.codecs.cat_close_writer
 import dev.jotrorox.catconvert.codecs.cat_decode
 import dev.jotrorox.catconvert.codecs.cat_encode
+import dev.jotrorox.catconvert.codecs.cat_finish_writer
 import dev.jotrorox.catconvert.codecs.cat_format
 import dev.jotrorox.catconvert.codecs.cat_free
 import dev.jotrorox.catconvert.codecs.cat_free_info
 import dev.jotrorox.catconvert.codecs.cat_info
+import dev.jotrorox.catconvert.codecs.cat_open_reader
+import dev.jotrorox.catconvert.codecs.cat_open_writer
 import dev.jotrorox.catconvert.codecs.cat_options
+import dev.jotrorox.catconvert.codecs.cat_read_frame
 import dev.jotrorox.catconvert.codecs.cat_read_info
+import dev.jotrorox.catconvert.codecs.cat_write_frame
 import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
@@ -137,6 +148,7 @@ actual val losslessFormats: Set<ImageFormat> = setOf(ImageFormat.WEBP, ImageForm
 
 actual fun encoderName(format: ImageFormat): String = when (format) {
     ImageFormat.JPG, ImageFormat.PNG, ImageFormat.HEIC -> "Image I/O"
+    ImageFormat.GIF -> "CatConvert"
     ImageFormat.WEBP -> "libwebp"
     ImageFormat.AVIF -> "libaom"
     ImageFormat.JXL -> "libjxl"
@@ -146,46 +158,92 @@ actual fun encoderName(format: ImageFormat): String = when (format) {
 private val ImageFormat.codec: cat_format?
     get() = when (this) {
         ImageFormat.JPG, ImageFormat.PNG, ImageFormat.HEIC -> null
+        ImageFormat.GIF -> CAT_GIF
         ImageFormat.WEBP -> CAT_WEBP
         ImageFormat.AVIF -> CAT_AVIF // Not every device can write it with Image I/O.
         ImageFormat.JXL -> CAT_JXL
     }
 
 actual fun openImage(bytes: ByteArray): SourceImage = withImageSource(bytes) { source ->
-    val size = source.size()
-    SourceImage(bytes, size.width, size.height, source.hasLocation())
+    val decoder = openDecoder(bytes)
+    val size = decoder?.use { it.size } ?: source.size()
+    SourceImage(bytes, size.width, size.height, source.hasLocation(), isAnimated = decoder != null && decoder.frames > 1)
 }
 
 actual fun decodePreview(bytes: ByteArray, edit: Edit, maxSize: Int): ImageBitmap = withImageSource(bytes) { source ->
     val size = source.size()
     val editedSize = edit.size(size.width, size.height)
     val scale = min(1.0, maxSize.toDouble() / max(editedSize.width, editedSize.height))
-    source.withImage(max(1, ceil(max(size.width, size.height) * scale).toInt())) { image ->
+    source.withImage(bytes, max(1, ceil(max(size.width, size.height) * scale).toInt())) { image ->
         image.withEdit(edit, size, image.isOpaque) { context, width, height ->
             context.toImageBitmap(width, height, image.isOpaque)
         }
     }
 }
 
-actual fun encodeImage(source: SourceImage, settings: ConvertSettings, checkCancelled: () -> Unit): ByteArray =
-    withImageSource(source.bytes) { imageSource ->
-        imageSource.withImage(max(source.width, source.height)) { image ->
-            checkCancelled()
-            val opaque = settings.format == ImageFormat.JPG || image.isOpaque
-            image.withEdit(settings.edit, IntSize(source.width, source.height), opaque) { original, width, height ->
-                checkCancelled()
-                val metadata = imageSource.outputMetadata(settings)
-                if (width == settings.width && height == settings.height) {
-                    original.encode(settings, metadata, opaque)
-                } else {
-                    withContext(settings.width, settings.height, opaque) { scaled ->
-                        scale(original, scaled, IntSize(width, height), settings, opaque, checkCancelled)
-                        scaled.encode(settings, metadata, opaque)
-                    }
-                }
+actual fun readAnimation(bytes: ByteArray, edit: Edit, maxSize: Int): AnimationReader {
+    val decoder = AnimationDecoder(bytes)
+    val size = edit.size(decoder.size.width, decoder.size.height)
+    val shrink = max(1, ceil(max(size.width, size.height).toDouble() / maxSize).toInt())
+    return object : AnimationReader, AutoCloseable by decoder {
+        override fun next(): AnimationFrame? = decoder.next(shrink) { image, duration ->
+            image.withEdit(edit, decoder.size, opaque = false) { context, width, height ->
+                AnimationFrame(context.toImageBitmap(width, height, opaque = false), duration)
             }
         }
     }
+}
+
+actual fun encodeImage(source: SourceImage, settings: ConvertSettings, checkCancelled: () -> Unit): ByteArray =
+    withImageSource(source.bytes) { imageSource ->
+        val metadata = if (settings.format.hasMetadata) imageSource.outputMetadata(settings) else emptyMap()
+        if (source.isAnimated && settings.format.animated) {
+            return encodeAnimation(source.bytes, settings, metadata, checkCancelled)
+        }
+        imageSource.withImage(source.bytes, max(source.width, source.height)) { image ->
+            checkCancelled()
+            val opaque = settings.format == ImageFormat.JPG || image.isOpaque
+            image.convert(settings, IntSize(source.width, source.height), opaque, checkCancelled) {
+                it.encode(settings, metadata, opaque)
+            }
+        }
+    }
+
+private fun encodeAnimation(
+    bytes: ByteArray,
+    settings: ConvertSettings,
+    metadata: Map<String, Any?>,
+    checkCancelled: () -> Unit,
+): ByteArray = AnimationDecoder(bytes).use { decoder ->
+    AnimationEncoder(settings, decoder.plays, metadata).use { encoder ->
+        do {
+            checkCancelled()
+            val written = decoder.next(shrink = 1) { image, duration ->
+                image.convert(settings, decoder.size, opaque = false, checkCancelled) { encoder.write(it, duration) }
+            }
+        } while (written != null)
+        encoder.finish()
+    }
+}
+
+/** Turns, crops and scales an image of size [original]. */
+private inline fun <T> CGImageRef.convert(
+    settings: ConvertSettings,
+    original: IntSize,
+    opaque: Boolean,
+    noinline checkCancelled: () -> Unit,
+    block: (CGContextRef) -> T,
+): T = withEdit(settings.edit, original, opaque) { edited, width, height ->
+    checkCancelled()
+    if (width == settings.width && height == settings.height) {
+        block(edited)
+    } else {
+        withContext(settings.width, settings.height, opaque) { scaled ->
+            scale(edited, scaled, IntSize(width, height), settings, opaque, checkCancelled)
+            block(scaled)
+        }
+    }
+}
 
 private fun scale(
     from: CGContextRef,
@@ -230,8 +288,12 @@ private inline fun <T> withImageSource(bytes: ByteArray, block: (CGImageSourceRe
     }
 }
 
-/** Decodes the image upright, with its longest side at most [maxSize] pixels. */
-private inline fun <T> CGImageSourceRef.withImage(maxSize: Int, block: (CGImageRef) -> T): T {
+/** Decodes the image in the file [bytes] upright, with its longest side at most [maxSize] pixels. */
+private inline fun <T : Any> CGImageSourceRef.withImage(bytes: ByteArray, maxSize: Int, block: (CGImageRef) -> T): T {
+    openDecoder(bytes)?.use { decoder ->
+        val shrink = max(1, ceil(max(decoder.size.width, decoder.size.height).toDouble() / maxSize).toInt())
+        return decoder.next(shrink) { image, _ -> block(image) } ?: throw ImageException("Can't decode")
+    }
     val image = withDictionary(
         mapOf(
             kCGImageSourceCreateThumbnailFromImageAlways.string to true,
@@ -414,6 +476,15 @@ private fun CGContextRef.encode(
     metadata: Map<String, Any?>,
     opaque: Boolean,
 ): ByteArray = memScoped {
+    val options = codecOptions(quality, lossless, metadata)
+    receiveFile { file, size -> cat_encode(codec, bitmap(this@encode, opaque), options, file, size) }
+}
+
+private fun MemScope.codecOptions(
+    quality: Int,
+    lossless: Boolean,
+    metadata: Map<String, Any?>,
+): CPointer<cat_options> {
     val jpeg = if (metadata.isEmpty()) null else withContext(1, 1, opaque = true) { it.encode(ImageFormat.JPG, metadata) }
     val exif = jpeg?.jpegMetadata(EXIF_HEADER)
     val xmp = jpeg?.jpegMetadata(XMP_HEADER)
@@ -424,15 +495,108 @@ private fun CGContextRef.encode(
     options.exif_size = exif?.size.orZero()
     options.xmp = xmp?.let { allocArrayOf(it).reinterpret() }
     options.xmp_size = xmp?.size.orZero()
+    return options.ptr
+}
 
+/** The file that [write] returns through its parameters. */
+private inline fun MemScope.receiveFile(
+    write: (file: CPointer<CPointerVar<UByteVar>>, size: CPointer<size_tVar>) -> CPointer<ByteVar>?,
+): ByteArray {
     val file = alloc<CPointerVar<UByteVar>>()
     val size = alloc<size_tVar>()
-    checkCodec(cat_encode(codec, bitmap(this@encode, opaque), options.ptr, file.ptr, size.ptr))
+    checkCodec(write(file.ptr, size.ptr))
     try {
-        file.value!!.readBytes(size.value.toInt())
+        return file.value!!.readBytes(size.value.toInt())
     } finally {
         cat_free(file.value)
     }
+}
+
+/** Opens files that Image I/O should not decode: animations, and GIFs, whose clear areas it turns black. */
+private fun openDecoder(bytes: ByteArray): AnimationDecoder? {
+    if (!bytes.canBeAnimated()) return null
+    val decoder = try {
+        AnimationDecoder(bytes)
+    } catch (_: ImageException) {
+        return null // Maybe the system can read it.
+    }
+    if (decoder.frames > 1 || bytes.isGif()) return decoder
+    decoder.close()
+    return null
+}
+
+/** Reads a GIF, WebP or JPEG XL file picture by picture. */
+private class AnimationDecoder(bytes: ByteArray) : AutoCloseable {
+    private val reader: CPointer<cat_reader>
+    val size: IntSize
+
+    /** 1 when the file is not an animation. */
+    val frames: Int
+
+    /** How often the animation is shown. 0 means endlessly. */
+    val plays: Int
+
+    init {
+        memScoped {
+            val opened = alloc<CPointerVar<cat_reader>>()
+            val info = alloc<cat_animation>()
+            bytes.usePinned {
+                checkCodec(cat_open_reader(it.addressOf(0).reinterpret(), bytes.size.convert(), opened.ptr, info.ptr))
+            }
+            reader = opened.value!!
+            size = IntSize(info.width, info.height)
+            frames = info.frames
+            plays = info.plays
+        }
+    }
+
+    /** Decodes the next picture, shrunk to 1/[shrink] of its size. Returns null after the last one. */
+    inline fun <T : Any> next(shrink: Int, block: (image: CGImageRef, duration: Int) -> T): T? =
+        withContext((size.width + shrink - 1) / shrink, (size.height + shrink - 1) / shrink, opaque = false) { context ->
+            val duration = read(shrink, context)
+            if (duration == 0) return null
+            val image = CGBitmapContextCreateImage(context) ?: throw ImageException("Not enough memory")
+            try {
+                block(image, duration)
+            } finally {
+                CGImageRelease(image)
+            }
+        }
+
+    private fun read(shrink: Int, context: CGContextRef): Int = memScoped {
+        val duration = alloc<IntVar>()
+        checkCodec(cat_read_frame(reader, shrink, bitmap(context, isOpaque = false), duration.ptr))
+        duration.value
+    }
+
+    override fun close() = cat_close_reader(reader)
+}
+
+/** Writes an animation with one of the codecs in codecs.h. */
+private class AnimationEncoder(settings: ConvertSettings, plays: Int, metadata: Map<String, Any?>) : AutoCloseable {
+    private val writer: CPointer<cat_writer>
+
+    init {
+        memScoped {
+            val codec = settings.format.codec ?: throw ImageException("${settings.format} has no animations")
+            val info = alloc<cat_animation>()
+            info.width = settings.width
+            info.height = settings.height
+            info.plays = plays
+            val options = codecOptions(settings.quality, settings.lossless, metadata)
+            val opened = alloc<CPointerVar<cat_writer>>()
+            checkCodec(cat_open_writer(codec, info.ptr, options, opened.ptr))
+            writer = opened.value!!
+        }
+    }
+
+    fun write(context: CGContextRef, duration: Int) = memScoped {
+        checkCodec(cat_write_frame(writer, bitmap(context, isOpaque = false), duration))
+    }
+
+    fun finish(): ByteArray = memScoped { receiveFile { file, size -> cat_finish_writer(writer, file, size) } }
+
+    override fun close() = cat_close_writer(writer)
 }
 
 private fun Int?.orZero() = (this ?: 0).toULong()
@@ -454,11 +618,6 @@ private fun checkCodec(error: CPointer<ByteVar>?) {
 /** False before iOS 17. */
 private val readsJxl: Boolean by lazy {
     ImageFormat.JXL.typeIdentifier in CFBridgingRelease(CGImageSourceCopyTypeIdentifiers()) as List<*>
-}
-
-private fun ByteArray.isJxl(): Boolean {
-    fun startsWith(vararg bytes: Int) = size >= bytes.size && bytes.indices.all { this[it] == bytes[it].toByte() }
-    return startsWith(0xFF, 0x0A) || startsWith(0, 0, 0, 12, 'J'.code, 'X'.code, 'L'.code, ' '.code)
 }
 
 /** The same image, with its Exif data, for an Image I/O that can't read JPEG XL. */

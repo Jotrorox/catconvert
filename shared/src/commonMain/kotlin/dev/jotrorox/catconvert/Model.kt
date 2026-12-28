@@ -11,13 +11,17 @@ enum class ImageFormat(
     val typeIdentifier: String,
     /** False when the format never loses quality, so compression does not apply. */
     val lossy: Boolean = true,
+    /** Whether the app can write animations in this format. */
+    val animated: Boolean = false,
+    val hasMetadata: Boolean = true,
 ) {
     JPG("JPG", "jpg", "image/jpeg", "public.jpeg"),
     PNG("PNG", "png", "image/png", "public.png", lossy = false),
-    WEBP("WEBP", "webp", "image/webp", "org.webmproject.webp"),
+    GIF("GIF", "gif", "image/gif", "com.compuserve.gif", animated = true, hasMetadata = false),
+    WEBP("WEBP", "webp", "image/webp", "org.webmproject.webp", animated = true),
     AVIF("AVIF", "avif", "image/avif", "public.avif"),
     HEIC("HEIC", "heic", "image/heic", "public.heic"),
-    JXL("JPEG XL", "jxl", "image/jxl", "public.jpeg-xl"),
+    JXL("JPEG XL", "jxl", "image/jxl", "public.jpeg-xl", animated = true),
 }
 
 enum class Scaling(val label: String) {
@@ -47,6 +51,8 @@ class SourceImage(
     val height: Int,
     /** Whether the metadata says where the photo was taken. */
     val hasLocation: Boolean,
+    /** Whether this has several pictures that [encodeImage] can keep. */
+    val isAnimated: Boolean,
 )
 
 /** An opened photo. The image itself stays in the file [path], so many can be open at once. */
@@ -58,6 +64,7 @@ data class Photo(
     val width: Int,
     val height: Int,
     val hasLocation: Boolean,
+    val isAnimated: Boolean,
     val thumbnail: ImageBitmap,
     /** The name to save it under, without the extension. */
     val outputName: String,
@@ -67,7 +74,12 @@ data class Photo(
     val editedSize: IntSize get() = edit.size(width, height)
 }
 
-class ConvertedImage(val bytes: ByteArray, val preview: ImageBitmap)
+class ConvertedImage(
+    val bytes: ByteArray,
+    val preview: ImageBitmap,
+    /** Null for a single image. */
+    val animation: Animation?,
+)
 
 /** A converted photo in the file [path], ready to be saved or shared as [name]. */
 class OutputFile(

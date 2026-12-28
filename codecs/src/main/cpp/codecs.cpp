@@ -36,7 +36,7 @@ void copy_part(const cat_bitmap &bitmap, int left, int top, int width, int heigh
       out[1] = in[1];
       out[2] = in[2 - red];
       if (channels == 3) continue;
-      const int alpha = in[3];
+      const int alpha = bitmap.opaque ? 255 : in[3];
       out[3] = alpha;
       if (alpha == 0 || alpha == 255) continue;
       for (int i = 0; i < 3; i++) out[i] = std::min(255, (out[i] * 255 + alpha / 2) / alpha);
@@ -76,7 +76,34 @@ void write_shrunk(const Pixels &pixels, int shrink, const cat_bitmap &bitmap) {
   }
 }
 
+void ChangeWriter::add(const cat_bitmap &bitmap, int duration) {
+  if (!pending_.empty() && duration_ < min_duration_) {
+    duration_ += duration;
+    return;
+  }
+  Bytes next(size_t(width_) * height_ * 4);
+  copy_part(bitmap, 0, 0, width_, height_, 4, next.data(), size_t(width_) * 4);
+  prepare(next);
+  if (next == pending_) {
+    duration_ += duration;
+    return;
+  }
+  if (!pending_.empty()) write(pending_, duration_, &next);
+  pending_ = std::move(next);
+  duration_ = duration;
+}
+
+Bytes ChangeWriter::finish() {
+  if (pending_.empty()) throw Error("The animation is empty");
+  write(pending_, duration_, nullptr);
+  pending_.clear();
+  return close();
+}
+
 namespace {
+
+/// Files can claim any size. Larger animations would only fill the memory.
+constexpr int64_t kMaxAnimationPixels = 100'000'000;
 
 uint8_t *copy(const Bytes &bytes) {
   auto *result = static_cast<uint8_t *>(malloc(bytes.size()));
@@ -102,18 +129,43 @@ const char *catching(Block block) {
 
 Bytes encode(cat_format format, const cat_bitmap &bitmap, const cat_options &options) {
   switch (format) {
-#ifndef __ANDROID__
     case CAT_WEBP: return encode_webp(bitmap, options);
-#endif
     case CAT_AVIF: return encode_heif(bitmap, options, true);
     case CAT_HEIC: return encode_heif(bitmap, options, false);
     case CAT_JXL: return encode_jxl(bitmap, options);
+    case CAT_GIF: return encode_gif(bitmap, options);
     default: throw Error("This format isn't built in");
+  }
+}
+
+std::unique_ptr<Reader> read(const uint8_t *file, size_t size) {
+  if (is_gif(file, size)) return read_gif(file, size);
+  if (is_webp(file, size)) return read_webp(file, size);
+  if (is_jxl(file, size)) return read_jxl(file, size);
+  throw Error("This format has no animations");
+}
+
+std::unique_ptr<Writer> write(cat_format format, const cat_animation &animation, const cat_options &options) {
+  switch (format) {
+    case CAT_WEBP: return write_webp(animation, options);
+    case CAT_JXL: return write_jxl(animation, options);
+    case CAT_GIF: return write_gif(animation, options);
+    default: throw Error("This format has no animations");
   }
 }
 
 }  // namespace
 }  // namespace cat
+
+struct cat_reader {
+  cat::Bytes file;
+  std::unique_ptr<cat::Reader> reader;
+};
+
+struct cat_writer {
+  cat_animation animation;
+  std::unique_ptr<cat::Writer> writer;
+};
 
 using namespace cat;
 
@@ -158,3 +210,58 @@ void cat_free_info(cat_info *info) {
 }
 
 void cat_free(void *memory) { free(memory); }
+
+const char *cat_open_reader(const uint8_t *file, size_t file_size, cat_reader **reader, cat_animation *animation) {
+  return catching([&] {
+    if (!is_gif(file, file_size) && !is_webp(file, file_size) && !is_jxl(file, file_size)) {
+      throw Error("This format has no animations");  // Before copying the file.
+    }
+    auto opened = std::make_unique<cat_reader>();
+    opened->file.assign(file, file + file_size);
+    opened->reader = read(opened->file.data(), file_size);
+    *animation = opened->reader->info;
+    if (animation->width < 1 || animation->height < 1 || animation->frames < 1) throw Error("The file is empty");
+    if (int64_t(animation->width) * animation->height > kMaxAnimationPixels) throw Error("The file is too large");
+    *reader = opened.release();
+  });
+}
+
+const char *cat_read_frame(cat_reader *reader, int shrink, const cat_bitmap *bitmap, int *duration) {
+  *duration = 0;
+  return catching([&] {
+    Pixels pixels;
+    int read = 0;
+    if (!reader->reader->next(pixels, read)) return;
+    write_shrunk(pixels, shrink, *bitmap);
+    *duration = std::max(1, read);
+  });
+}
+
+void cat_close_reader(cat_reader *reader) { delete reader; }
+
+const char *cat_open_writer(cat_format format, const cat_animation *animation, const cat_options *options,
+                            cat_writer **writer) {
+  return catching([&] {
+    if (animation->width < 1 || animation->height < 1) throw Error("The image is empty");
+    *writer = new cat_writer{*animation, write(format, *animation, *options)};
+  });
+}
+
+const char *cat_write_frame(cat_writer *writer, const cat_bitmap *bitmap, int duration) {
+  return catching([&] {
+    if (bitmap->width != writer->animation.width || bitmap->height != writer->animation.height) {
+      throw Error("The bitmap has the wrong size");
+    }
+    writer->writer->add(*bitmap, std::max(1, duration));
+  });
+}
+
+const char *cat_finish_writer(cat_writer *writer, uint8_t **file, size_t *file_size) {
+  return catching([&] {
+    const Bytes bytes = writer->writer->finish();
+    *file = copy(bytes);
+    *file_size = bytes.size();
+  });
+}
+
+void cat_close_writer(cat_writer *writer) { delete writer; }

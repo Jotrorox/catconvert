@@ -54,6 +54,7 @@ import dev.jotrorox.catconvert.resources.Res
 import dev.jotrorox.catconvert.resources.add_metadata
 import dev.jotrorox.catconvert.resources.advanced
 import dev.jotrorox.catconvert.resources.anamorphic
+import dev.jotrorox.catconvert.resources.animation_lost
 import dev.jotrorox.catconvert.resources.batch_hint
 import dev.jotrorox.catconvert.resources.bit_depth
 import dev.jotrorox.catconvert.resources.bit_depth_value
@@ -83,6 +84,7 @@ import dev.jotrorox.catconvert.resources.location_removed_batch
 import dev.jotrorox.catconvert.resources.lossless
 import dev.jotrorox.catconvert.resources.lossy
 import dev.jotrorox.catconvert.resources.metadata
+import dev.jotrorox.catconvert.resources.no_metadata
 import dev.jotrorox.catconvert.resources.not_available
 import dev.jotrorox.catconvert.resources.original_size
 import dev.jotrorox.catconvert.resources.pixel_size
@@ -133,7 +135,13 @@ fun ConverterScreen(model: ConverterViewModel) {
             }
         }
         if (model.isBatch) PhotoStrip(model.photos, photo, model::select)
-        ComparePreview(model.preview ?: photo.thumbnail, photo.fileSize, model.result, model.isConverting)
+        ComparePreview(
+            original = model.preview ?: photo.thumbnail,
+            animation = model.animation,
+            fileSize = photo.fileSize,
+            result = model.result,
+            isConverting = model.isConverting,
+        )
         if (model.conversionFailed) ErrorText(stringResource(Res.string.error_convert))
 
         TextButton(
@@ -152,7 +160,7 @@ fun ConverterScreen(model: ConverterViewModel) {
                 style = MaterialTheme.typography.bodyMedium,
             )
         }
-        FormatPanel(settings, model::update)
+        FormatPanel(settings, model.losesAnimation, model::update)
         if (model.isBatch) ScalePanel(model, settings) else ResolutionPanel(settings, model)
         MetadataPanel(settings, model, model::update)
         FilePanel(model, photo.outputName, settings.format)
@@ -224,7 +232,11 @@ private fun PhotoStrip(photos: List<Photo>, selected: Photo, onSelect: (Photo) -
 }
 
 @Composable
-private fun FormatPanel(settings: ConvertSettings, onChange: (ConvertSettings) -> Unit) = Panel {
+private fun FormatPanel(
+    settings: ConvertSettings,
+    losesAnimation: Boolean,
+    onChange: (ConvertSettings) -> Unit,
+) = Panel {
     var formatsOpen by rememberSaveable { mutableStateOf(false) }
     var advancedOpen by rememberSaveable { mutableStateOf(false) }
     var qualityOpen by rememberSaveable { mutableStateOf(false) }
@@ -247,6 +259,13 @@ private fun FormatPanel(settings: ConvertSettings, onChange: (ConvertSettings) -
         onExpandedChange = { formatsOpen = it },
         modifier = Modifier.fillMaxWidth(),
     )
+    if (losesAnimation) {
+        Text(
+            text = stringResource(Res.string.animation_lost, settings.format.label),
+            color = MaterialTheme.colorScheme.error,
+            style = MaterialTheme.typography.bodySmall,
+        )
+    }
 
     Column {
         val label = stringResource(Res.string.compression)
@@ -389,6 +408,14 @@ private fun MetadataPanel(
     model: ConverterViewModel,
     onChange: (ConvertSettings) -> Unit,
 ) = Panel(stringResource(Res.string.metadata)) {
+    if (!settings.format.hasMetadata) {
+        Text(
+            text = stringResource(Res.string.no_metadata, settings.format.label),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.bodySmall,
+        )
+        return@Panel
+    }
     val sourceName = model.photo?.name.orEmpty()
     ControlRow(
         label = stringResource(Res.string.keep_metadata),

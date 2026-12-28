@@ -13,6 +13,8 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.unit.IntSize
 import androidx.exifinterface.media.ExifInterface
+import dev.jotrorox.catconvert.codecs.AnimationDecoder
+import dev.jotrorox.catconvert.codecs.AnimationEncoder
 import dev.jotrorox.catconvert.codecs.Codecs
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
@@ -30,6 +32,7 @@ actual val losslessFormats: Set<ImageFormat> = buildSet {
 
 actual fun encoderName(format: ImageFormat): String = when (format) {
     ImageFormat.JPG, ImageFormat.PNG, ImageFormat.WEBP -> "Android"
+    ImageFormat.GIF -> "CatConvert"
     ImageFormat.AVIF -> "libaom"
     ImageFormat.HEIC -> "Kvazaar"
     ImageFormat.JXL -> "libjxl"
@@ -37,24 +40,60 @@ actual fun encoderName(format: ImageFormat): String = when (format) {
 
 actual fun openImage(bytes: ByteArray): SourceImage {
     val size = readUprightSize(bytes)
-    return SourceImage(bytes, size.width, size.height, hasLocation = readExif(bytes).latLong != null)
+    val isAnimated = openAnimation(bytes)?.use { true } ?: false
+    return SourceImage(bytes, size.width, size.height, readExif(bytes).latLong != null, isAnimated)
 }
 
 actual fun decodePreview(bytes: ByteArray, edit: Edit, maxSize: Int): ImageBitmap {
     val size = readUprightSize(bytes)
+    return decode(bytes, sampleSize(size, edit, maxSize)).preview(size, edit)
+}
+
+actual fun readAnimation(bytes: ByteArray, edit: Edit, maxSize: Int): AnimationReader {
+    val decoder = AnimationDecoder(bytes)
+    val size = IntSize(decoder.width, decoder.height)
+    val sample = sampleSize(size, edit, maxSize)
+    return object : AnimationReader, AutoCloseable by decoder {
+        override fun next(): AnimationFrame? {
+            val bitmap = decoder.newBitmap(sample)
+            val duration = decoder.read(sample, bitmap)
+            return if (duration == 0) null else AnimationFrame(bitmap.preview(size, edit), duration)
+        }
+    }
+}
+
+private fun sampleSize(size: IntSize, edit: Edit, maxSize: Int): Int {
     val editedSize = edit.size(size.width, size.height)
     var sample = 1
     while (maxOf(editedSize.width, editedSize.height) / sample > maxSize) sample *= 2
-    val bitmap = decode(bytes, sample)
-    return bitmap.edited(edit.scaled(size, IntSize(bitmap.width, bitmap.height))).asImageBitmap()
+    return sample
 }
 
-actual fun encodeImage(source: SourceImage, settings: ConvertSettings, checkCancelled: () -> Unit): ByteArray {
-    var bitmap = decode(source.bytes).edited(settings.edit)
-    checkCancelled()
-    if (bitmap.width != settings.width || bitmap.height != settings.height) {
-        bitmap = scale(bitmap, settings, checkCancelled)
+/** This shrunk copy of an image of size [original] with [edit] applied. */
+private fun Bitmap.preview(original: IntSize, edit: Edit): ImageBitmap =
+    edited(edit.scaled(original, IntSize(width, height))).asImageBitmap()
+
+/** Opens a file that has several pictures. Returns null for all others. */
+private fun openAnimation(bytes: ByteArray): AnimationDecoder? {
+    if (!bytes.canBeAnimated()) return null
+    val decoder = try {
+        AnimationDecoder(bytes)
+    } catch (_: IOException) {
+        return null // Maybe the system can read it.
     }
+    if (decoder.frames > 1) return decoder
+    decoder.close()
+    return null
+}
+
+private fun AnimationDecoder.newBitmap(sample: Int): Bitmap =
+    Bitmap.createBitmap((width + sample - 1) / sample, (height + sample - 1) / sample, Bitmap.Config.ARGB_8888)
+
+actual fun encodeImage(source: SourceImage, settings: ConvertSettings, checkCancelled: () -> Unit): ByteArray {
+    if (source.isAnimated && settings.format.animated) return encodeAnimation(source, settings, checkCancelled)
+    val original = decode(source.bytes)
+    checkCancelled()
+    var bitmap = original.convert(settings, checkCancelled)
     // JPG has no transparency; without this, clear areas turn black.
     if (settings.format == ImageFormat.JPG && bitmap.hasAlpha()) {
         val opaque = Bitmap.createBitmap(bitmap.width, bitmap.height, Bitmap.Config.ARGB_8888)
@@ -69,6 +108,7 @@ actual fun encodeImage(source: SourceImage, settings: ConvertSettings, checkCanc
     val lossless = settings.lossless && settings.format in losslessFormats
     val tags = metadata(source, settings)
     return when (settings.format) {
+        ImageFormat.GIF -> bitmap.encode(Codecs.GIF, settings.quality, lossless, emptyMap())
         ImageFormat.JPG -> bitmap.compress(Bitmap.CompressFormat.JPEG, settings.quality).withTags(tags)
         ImageFormat.PNG -> bitmap.compress(Bitmap.CompressFormat.PNG, settings.quality).withTags(tags)
         // For lossless WEBP the number is the effort. More takes many seconds and saves little.
@@ -77,6 +117,40 @@ actual fun encodeImage(source: SourceImage, settings: ConvertSettings, checkCanc
         ImageFormat.HEIC -> bitmap.encode(Codecs.HEIC, settings.quality, lossless, tags)
         ImageFormat.JXL -> bitmap.encode(Codecs.JXL, settings.quality, lossless, tags)
     }
+}
+
+private fun encodeAnimation(source: SourceImage, settings: ConvertSettings, checkCancelled: () -> Unit): ByteArray =
+    AnimationDecoder(source.bytes).use { decoder ->
+        AnimationEncoder(
+            format = when (settings.format) {
+                ImageFormat.GIF -> Codecs.GIF
+                ImageFormat.WEBP -> Codecs.WEBP
+                ImageFormat.JXL -> Codecs.JXL
+                else -> throw IOException("${settings.format} has no animations")
+            },
+            width = settings.width,
+            height = settings.height,
+            plays = decoder.plays,
+            quality = settings.quality,
+            lossless = settings.lossless && settings.format in losslessFormats,
+            exif = if (settings.format.hasMetadata) exifData(metadata(source, settings)) else null,
+        ).use { encoder ->
+            val bitmap = decoder.newBitmap(1)
+            while (true) {
+                checkCancelled()
+                val duration = decoder.read(1, bitmap)
+                if (duration == 0) break
+                encoder.write(bitmap.convert(settings, checkCancelled), duration)
+            }
+            encoder.finish()
+        }
+    }
+
+/** Turns, crops and scales the bitmap. */
+private fun Bitmap.convert(settings: ConvertSettings, checkCancelled: () -> Unit): Bitmap {
+    val edited = edited(settings.edit)
+    if (edited.width == settings.width && edited.height == settings.height) return edited
+    return scale(edited, settings, checkCancelled)
 }
 
 private fun Bitmap.compress(format: Bitmap.CompressFormat, quality: Int): ByteArray {
@@ -92,16 +166,16 @@ private fun webpFormat(lossless: Boolean): Bitmap.CompressFormat = when {
 }
 
 /** Encodes the bitmap with one of the built-in [Codecs]. */
-private fun Bitmap.encode(format: Int, quality: Int, lossless: Boolean, tags: Map<String, String>): ByteArray {
-    val exif = if (tags.isEmpty()) {
-        null
-    } else {
-        Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
-            .compress(Bitmap.CompressFormat.JPEG, 100)
-            .withTags(tags)
-            .jpegMetadata(EXIF_HEADER)
-    }
-    return Codecs.encode(format, toSrgb(), quality, lossless, exif)
+private fun Bitmap.encode(format: Int, quality: Int, lossless: Boolean, tags: Map<String, String>): ByteArray =
+    Codecs.encode(format, toSrgb(), quality, lossless, exifData(tags))
+
+/** The tags as a TIFF structure, or null if there are none. */
+private fun exifData(tags: Map<String, String>): ByteArray? {
+    if (tags.isEmpty()) return null
+    return Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
+        .compress(Bitmap.CompressFormat.JPEG, 100)
+        .withTags(tags)
+        .jpegMetadata(EXIF_HEADER)
 }
 
 private fun Bitmap.toSrgb(): Bitmap {
@@ -115,7 +189,7 @@ private fun Bitmap.toSrgb(): Bitmap {
 /** Whether the built-in [Codecs] should read this file, as the system can't or isn't reliable. */
 private fun ByteArray.needsCodecs(): Boolean {
     fun text(start: Int, end: Int) = String(this, start, (minOf(end, size) - start).coerceAtLeast(0), Charsets.ISO_8859_1)
-    if (text(0, 2) == "\u00FF\u000A" || text(4, 8) == "JXL ") return true
+    if (isJxl()) return true
     if (text(4, 8) != "ftyp") return false
     // Before Android 14, AVIF goes through the video decoder, which can't read all of them.
     val isAvif = "avif" in text(8, this[3].toInt() and 0xFF)
@@ -130,6 +204,7 @@ private fun ByteArray.needsCodecs(): Boolean {
 
 /** Width and height after applying the Exif rotation. */
 private fun readUprightSize(bytes: ByteArray): IntSize {
+    openAnimation(bytes)?.use { return IntSize(it.width, it.height) }
     if (!bytes.needsCodecs()) {
         val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
@@ -176,6 +251,8 @@ private fun decodeToSrgb(bytes: ByteArray, sample: Int): Bitmap =
 
 /** Reads the bitmap, shrunk by [sample], and applies the Exif rotation. */
 private fun decode(bytes: ByteArray, sample: Int = 1): Bitmap {
+    // Not every version of Android can read animated WEBP, so none of them is asked.
+    openAnimation(bytes)?.use { animation -> return animation.newBitmap(sample).also { animation.read(sample, it) } }
     if (bytes.needsCodecs()) return decodeWithCodecs(bytes, sample)
     val options = BitmapFactory.Options().apply { inSampleSize = sample }
     // Not every device has the decoder that HEIC needs.

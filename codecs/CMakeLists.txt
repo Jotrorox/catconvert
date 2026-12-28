@@ -39,14 +39,13 @@ download(jxl https://github.com/libjxl/libjxl/archive/refs/tags/v0.13.0.tar.gz
 # The commit libjxl 0.13.0 pins in its deps.sh.
 download(skcms https://github.com/google/skcms/archive/96d9171c94b937a1b5f0293de7309ac16311b722.tar.gz
   9bb4b5bba0b7c04f6c2bce9ff713d61e23c9a20c4945161ae16290498ad74627)
+download(webp https://storage.googleapis.com/downloads.webmproject.org/releases/webp/libwebp-1.6.0.tar.gz
+  e4ab7009bf0629fd11982d4c2aa83964cf244cffba7347ecd39019a9e38c4564)
 if(ANDROID)
   download(de265 https://github.com/strukturag/libde265/releases/download/v1.1.3/libde265-1.1.3.tar.gz
     554228bd17788c99a7e63b37ab5634722190e6e2bf60c1dcb01cef328e133905)
   download(kvazaar https://github.com/ultravideo/kvazaar/releases/download/v2.3.2/kvazaar-2.3.2.tar.gz
     b95d2e20f2b0d8d7ed320055740be2e7a730abe28b153b5a788cfca371cc38b2)
-else()
-  download(webp https://storage.googleapis.com/downloads.webmproject.org/releases/webp/libwebp-1.6.0.tar.gz
-    e4ab7009bf0629fd11982d4c2aa83964cf244cffba7347ecd39019a9e38c4564)
 endif()
 
 # ---- Libraries ----
@@ -143,6 +142,11 @@ library(jxl LIBS jxl jxl_cms jxl_threads DEPENDS brotli highway
     -DJPEGXL_ENABLE_TRANSCODE_JPEG=OFF
 )
 
+library(webp LIBS webpdemux webpmux webp sharpyuv ARGS
+  -DWEBP_BUILD_ANIM_UTILS=OFF -DWEBP_BUILD_CWEBP=OFF -DWEBP_BUILD_DWEBP=OFF -DWEBP_BUILD_GIF2WEBP=OFF
+  -DWEBP_BUILD_IMG2WEBP=OFF -DWEBP_BUILD_VWEBP=OFF -DWEBP_BUILD_WEBPINFO=OFF -DWEBP_BUILD_WEBPMUX=OFF
+  -DWEBP_BUILD_EXTRAS=OFF)
+
 set(HEIF_ARGS
   -DENABLE_PLUGIN_LOADING=OFF
   -DBUILD_DOCUMENTATION=OFF
@@ -159,36 +163,35 @@ if(ANDROID)
     PATCH ${CMAKE_COMMAND} -P ${CMAKE_CURRENT_SOURCE_DIR}/kvazaar.cmake
     ARGS -DBUILD_TESTS=OFF -DBUILD_KVAZAAR_BINARY=OFF)
   library(heif LIBS heif DEPENDS aom de265 kvazaar ARGS ${HEIF_ARGS} -DWITH_KVAZAAR=ON)
-  set(LIBRARIES heif aom kvazaar de265 jxl jxl_cms jxl_threads hwy brotlienc brotlidec brotlicommon)
-  set(PROJECTS heif jxl)
+  set(LIBRARIES heif aom kvazaar de265)
 else()
   # iOS writes HEIC and reads AVIF and HEIC itself.
-  library(webp LIBS webpmux webp sharpyuv ARGS
-    -DWEBP_BUILD_ANIM_UTILS=OFF -DWEBP_BUILD_CWEBP=OFF -DWEBP_BUILD_DWEBP=OFF -DWEBP_BUILD_GIF2WEBP=OFF
-    -DWEBP_BUILD_IMG2WEBP=OFF -DWEBP_BUILD_VWEBP=OFF -DWEBP_BUILD_WEBPINFO=OFF -DWEBP_BUILD_WEBPMUX=OFF
-    -DWEBP_BUILD_EXTRAS=OFF)
   library(heif LIBS heif DEPENDS aom ARGS ${HEIF_ARGS} -DWITH_LIBDE265=OFF -DWITH_AOM_DECODER=OFF)
-  set(LIBRARIES heif aom webpmux webp sharpyuv jxl jxl_cms jxl_threads hwy brotlienc brotlidec brotlicommon)
-  set(PROJECTS heif webp jxl)
+  set(LIBRARIES heif aom)
 endif()
+list(APPEND LIBRARIES webpdemux webpmux webp sharpyuv jxl jxl_cms jxl_threads hwy brotlienc brotlidec brotlicommon)
+set(PROJECTS heif webp jxl)
 list(TRANSFORM LIBRARIES REPLACE "(.+)" "${PREFIX}/lib/lib\\1.a")
 
 # ---- Our own code ----
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_VISIBILITY_PRESET hidden)
-set(OUR_SOURCES src/main/cpp/codecs.cpp src/main/cpp/heif.cpp src/main/cpp/jxl.cpp)
+set(OUR_SOURCES src/main/cpp/codecs.cpp src/main/cpp/gif.cpp src/main/cpp/heif.cpp src/main/cpp/jxl.cpp
+  src/main/cpp/webp.cpp)
 
 if(ANDROID)
   add_library(catcodecs SHARED ${OUR_SOURCES} src/main/cpp/jni.cpp)
   target_link_libraries(catcodecs PRIVATE ${LIBRARIES} jnigraphics log)
   target_link_options(catcodecs PRIVATE -Wl,--exclude-libs,ALL -Wl,--gc-sections)
 else()
-  add_library(catcodecs STATIC ${OUR_SOURCES} src/main/cpp/webp.cpp)
+  add_library(catcodecs STATIC ${OUR_SOURCES})
   # One object file that keeps all names but ours to itself. Compose brings its own
   # copies of some of these libraries, and the linker must not mix them up.
   set(merged "${CMAKE_BINARY_DIR}/libcatcodecs-merged.a")
-  set(exported cat_encode cat_read_info cat_free_info cat_decode cat_free)
+  set(exported cat_encode cat_read_info cat_free_info cat_decode cat_free
+    cat_open_reader cat_read_frame cat_close_reader
+    cat_open_writer cat_write_frame cat_finish_writer cat_close_writer)
   list(TRANSFORM exported PREPEND "_")
   list(JOIN exported "\n" exported_lines)
   file(WRITE "${CMAKE_BINARY_DIR}/exported.txt" "${exported_lines}\n")

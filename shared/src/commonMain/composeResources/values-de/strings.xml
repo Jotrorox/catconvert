@@ -84,4 +84,8 @@
     <string name="appearance_dark">Dunkel</string>
     <string name="error_open_some">Einige der Bilder lassen sich nicht öffnen.</string>
     <string name="error_convert_some">Einige Bilder konnten nicht konvertiert werden. Sie sind noch geöffnet.</string>
+    <string name="animation_lost">%1$s-Dateien können nicht animiert sein. Nur das erste Bild wird gespeichert.</string>
+    <string name="no_metadata">%1$s-Dateien haben keinen Platz für Metadaten.</string>
+    <string name="play">Abspielen</string>
+    <string name="pause">Pausieren</string>
 </resources>

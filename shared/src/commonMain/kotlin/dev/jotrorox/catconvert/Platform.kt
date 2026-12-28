@@ -25,15 +25,21 @@ internal const val PREVIEW_SIZE = 1600
 
 internal const val THUMBNAIL_SIZE = 200
 
-// These three block and throw when the image can't be read or written.
+// These four block and throw when the image can't be read or written.
 
 expect fun openImage(bytes: ByteArray): SourceImage
 
-/** Converts [source]. Calls [checkCancelled] now and then, which may throw to stop early. */
+/**
+ * Converts [source], with all its pictures if the format can hold them. Calls [checkCancelled] now and then,
+ * which may throw to stop early.
+ */
 expect fun encodeImage(source: SourceImage, settings: ConvertSettings, checkCancelled: () -> Unit = {}): ByteArray
 
 /** Decodes the image with [edit] applied, shrunk to about [maxSize] pixels on its longest side. */
 expect fun decodePreview(bytes: ByteArray, edit: Edit = Edit(), maxSize: Int = PREVIEW_SIZE): ImageBitmap
+
+/** Opens a GIF, WebP or JPEG XL file to decode all its pictures like [decodePreview]. */
+expect fun readAnimation(bytes: ByteArray, edit: Edit = Edit(), maxSize: Int = PREVIEW_SIZE): AnimationReader
 
 /** The app's own files on this device. */
 interface Storage {

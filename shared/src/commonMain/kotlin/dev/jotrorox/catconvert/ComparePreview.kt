@@ -16,12 +16,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -43,14 +46,36 @@ import androidx.compose.ui.unit.dp
 import dev.jotrorox.catconvert.resources.Res
 import dev.jotrorox.catconvert.resources.compare
 import dev.jotrorox.catconvert.resources.converting
+import dev.jotrorox.catconvert.resources.ic_pause
+import dev.jotrorox.catconvert.resources.ic_play
 import dev.jotrorox.catconvert.resources.original
+import dev.jotrorox.catconvert.resources.pause
+import dev.jotrorox.catconvert.resources.play
 import dev.jotrorox.catconvert.resources.result
+import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 
-/** The original on the left and the result on the right of a line that can be dragged. */
+/** The original on the left and the result on the right of a line that can be dragged. Animations play together. */
 @Composable
-fun ComparePreview(original: ImageBitmap, fileSize: Int, result: ConvertedImage?, isConverting: Boolean) {
+fun ComparePreview(
+    original: ImageBitmap,
+    animation: Animation?,
+    fileSize: Int,
+    result: ConvertedImage?,
+    isConverting: Boolean,
+) {
     var split by rememberSaveable { mutableFloatStateOf(0.5f) }
+    var isPlaying by rememberSaveable { mutableStateOf(true) }
+    val animations = remember(animation, result?.animation) {
+        if (animation == null) emptyList() else listOfNotNull(animation, result?.animation)
+    }
+    val played = playedImages(animations, isPlaying)
+    val shownOriginal = played?.first() ?: original
+    val shownResult = when {
+        result == null -> shownOriginal
+        result.animation == null -> result.preview
+        else -> played?.getOrNull(1) ?: result.preview
+    }
     var width by remember { mutableIntStateOf(1) }
     val handleColor = MaterialTheme.colorScheme.primary
     val description = stringResource(Res.string.compare)
@@ -89,9 +114,10 @@ fun ComparePreview(original: ImageBitmap, fileSize: Int, result: ConvertedImage?
                     .clip(RoundedCornerShape(20.dp))
                     .background(MaterialTheme.colorScheme.surfaceContainer),
             ) {
-                Half(original) { 0f to split }
-                Half(result?.preview ?: original) { split to 1f }
+                Half(shownOriginal) { 0f to split }
+                Half(shownResult) { split to 1f }
             }
+            if (animation != null) PlayButton(isPlaying, Modifier.align(Alignment.TopEnd)) { isPlaying = !isPlaying }
         }
         Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             SizeLabel(stringResource(Res.string.original), formatFileSize(fileSize), TextAlign.Start)
@@ -105,6 +131,17 @@ fun ComparePreview(original: ImageBitmap, fileSize: Int, result: ConvertedImage?
             }
             SizeLabel(stringResource(Res.string.result), size, TextAlign.End)
         }
+    }
+}
+
+@Composable
+private fun PlayButton(isPlaying: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    FilledTonalIconButton(onClick, modifier.padding(8.dp)) {
+        val (icon, label) = when {
+            isPlaying -> Res.drawable.ic_pause to Res.string.pause
+            else -> Res.drawable.ic_play to Res.string.play
+        }
+        Icon(painterResource(icon), stringResource(label), Modifier.size(20.dp))
     }
 }
 

@@ -63,6 +63,10 @@ class ConverterViewModel(private val storage: Storage) : ViewModel() {
     var preview by mutableStateOf<ImageBitmap?>(null)
         private set
 
+    /** All pictures of [photo], or null when it has only one or still loads. */
+    var animation by mutableStateOf<Animation?>(null)
+        private set
+
     /** [photo] converted with the current settings, exactly as it will be saved. */
     var result by mutableStateOf<ConvertedImage?>(null)
         private set
@@ -152,6 +156,7 @@ class ConverterViewModel(private val storage: Storage) : ViewModel() {
                 width = source.width,
                 height = source.height,
                 hasLocation = source.hasLocation,
+                isAnimated = source.isAnimated,
                 thumbnail = decodePreview(bytes, maxSize = THUMBNAIL_SIZE),
                 outputName = name.substringBeforeLast('.'),
             )
@@ -170,6 +175,7 @@ class ConverterViewModel(private val storage: Storage) : ViewModel() {
         scale = 100
         source = null
         preview = null
+        animation = null
         result = null
         isConverting = false
         conversionFailed = false
@@ -257,6 +263,10 @@ class ConverterViewModel(private val storage: Storage) : ViewModel() {
 
     val hasLocation: Boolean get() = photos.any { it.hasLocation }
 
+    /** Whether the chosen format can only keep the first picture of an open animation. */
+    val losesAnimation: Boolean
+        get() = settings?.format?.animated == false && photos.any { it.isAnimated }
+
     val canExport: Boolean
         get() = hasValidSize && !isConverting && exporting == null && export == null &&
             photos.all { it.outputName.isNotBlank() } && (isBatch || result != null)
@@ -306,6 +316,7 @@ class ConverterViewModel(private val storage: Storage) : ViewModel() {
         conversion?.cancel()
         source = null
         preview = null
+        animation = null
         result = null
         conversionFailed = false
         isConverting = true
@@ -324,6 +335,7 @@ class ConverterViewModel(private val storage: Storage) : ViewModel() {
             }
             source = loaded.first
             preview = loaded.second
+            animation = if (photo.isAnimated) Animation(loaded.first.bytes, photo.edit) else null
             convert()
             if (newThumbnail) {
                 val thumbnail = attempt {
@@ -354,7 +366,8 @@ class ConverterViewModel(private val storage: Storage) : ViewModel() {
                 withContext(worker) {
                     val bytes = encodeImage(source, settings) { ensureActive() }
                     ensureActive()
-                    ConvertedImage(bytes, decodePreview(bytes))
+                    val isAnimated = source.isAnimated && settings.format.animated
+                    ConvertedImage(bytes, decodePreview(bytes), if (isAnimated) Animation(bytes) else null)
                 }
             }
             conversionFailed = result == null

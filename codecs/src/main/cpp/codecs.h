@@ -18,10 +18,11 @@ extern "C" {
 
 /* Keep in sync with the constants in Codecs.kt. */
 typedef enum {
-  CAT_WEBP = 0, /* iOS only */
+  CAT_WEBP = 0,
   CAT_AVIF = 1,
   CAT_HEIC = 2, /* Android only */
   CAT_JXL = 3,
+  CAT_GIF = 4,
 } cat_format;
 
 typedef enum {
@@ -41,11 +42,11 @@ typedef struct {
 } cat_bitmap;
 
 typedef struct {
-  /* 0 to 100. */
+  /* 0 to 100. In a GIF it sets the number of colours. */
   int quality;
-  /* Not possible in HEIC. */
+  /* Not possible in HEIC and GIF. */
   bool lossless;
-  /* What to put in the file, or null: a TIFF structure, and an XML document. */
+  /* What to put in the file, or null: a TIFF structure, and an XML document. GIF has room for neither. */
   const uint8_t *exif;
   size_t exif_size;
   const uint8_t *xmp;
@@ -79,6 +80,42 @@ const char *cat_decode(const uint8_t *file, size_t file_size, int shrink, const 
 void cat_free_info(cat_info *info);
 
 void cat_free(void *memory);
+
+/* Animations are read and written picture by picture, as all of them together may not fit into memory. */
+
+typedef struct {
+  int width;
+  int height;
+  /* 1 when the file is not an animation. Ignored when writing. */
+  int frames;
+  /* How often the animation is shown. 0 means endlessly. */
+  int plays;
+} cat_animation;
+
+typedef struct cat_reader cat_reader;
+
+/* Opens a GIF, WebP or JPEG XL file, which it copies. The caller passes *reader to cat_close_reader(). */
+const char *cat_open_reader(const uint8_t *file, size_t file_size, cat_reader **reader, cat_animation *animation);
+
+/* Fills the bitmap with the next picture, shrunk like in cat_decode(), and sets for how many milliseconds
+ * it is shown. After the last picture, *duration is 0 and the bitmap stays as it was. */
+const char *cat_read_frame(cat_reader *reader, int shrink, const cat_bitmap *bitmap, int *duration);
+
+void cat_close_reader(cat_reader *reader);
+
+typedef struct cat_writer cat_writer;
+
+/* Starts a GIF, WebP or JPEG XL file. The caller passes *writer to cat_close_writer(). */
+const char *cat_open_writer(cat_format format, const cat_animation *animation, const cat_options *options,
+                            cat_writer **writer);
+
+/* Adds a picture as large as the animation. */
+const char *cat_write_frame(cat_writer *writer, const cat_bitmap *bitmap, int duration);
+
+/* Ends the file. The caller frees *file with cat_free(). */
+const char *cat_finish_writer(cat_writer *writer, uint8_t **file, size_t *file_size);
+
+void cat_close_writer(cat_writer *writer);
 
 #pragma GCC visibility pop
 

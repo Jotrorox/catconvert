@@ -19,6 +19,7 @@ one, or only on some devices, the app brings its own:
 | ------- | ------- | --------- | ------------------- |
 | JPG     | system  | system    | no                  |
 | PNG     | system  | system    | always              |
+| GIF     | own     | own       | no                  |
 | WEBP    | system  | libwebp   | Android 11+, iOS    |
 | AVIF    | libaom  | libaom    | yes                 |
 | HEIC    | Kvazaar | system    | no                  |
@@ -27,6 +28,12 @@ one, or only on some devices, the app brings its own:
 All of them can be opened as well, also on versions of Android and iOS that can't
 read them on their own. The libraries come with the app under their own licenses,
 listed in its settings.
+
+Animated GIF, WEBP and JPEG XL files stay animated when converted to one of these
+three, on Android with libwebp for WEBP. The other formats keep the first picture,
+which the app points out. GIF has at most 256 colors per picture, picked by the
+app's own encoder; more compression uses fewer. It holds no metadata, and shows
+pictures for at least 20 ms, so faster animations lose some of theirs.
 
 HEIC uses H.265 (HEVC), which is covered by patents. CatConvert ships the
 open-source Kvazaar encoder but no patent license; whether you need one depends

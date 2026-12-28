@@ -108,7 +108,8 @@ class CodecTest {
     fun colorsStayCloseWithEveryFormat() {
         val image = openImage(png(colorful))
         val expected = image.pixels()
-        for (format in writableFormats) {
+        // With 256 colours, a GIF can't show each of these.
+        for (format in writableFormats - ImageFormat.GIF) {
             val file = encodeImage(image, ConvertSettings(format, compression = 5, width = 151, height = 77))
             val actual = openImage(file).pixels()
             for (shift in listOf(16, 8)) { // Blue changes too quickly for formats that store fewer colours.
@@ -144,7 +145,7 @@ class CodecTest {
         file.delete()
         assertTrue(photo.hasLocation)
 
-        for (format in writableFormats) {
+        for (format in writableFormats.filter { it.hasMetadata }) {
             // Opening the result once more also reads the metadata of formats that only the built-in codecs know.
             fun reopened(settings: ConvertSettings): SourceImage {
                 val converted = openImage(encodeImage(photo, settings.copy(format = format)))

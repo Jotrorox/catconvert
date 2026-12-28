@@ -10,7 +10,10 @@
 #include <jxl/thread_parallel_runner_cxx.h>
 
 #include <algorithm>
+#include <cstdint>
 #include <cstring>
+#include <memory>
+#include <utility>
 
 #include "internal.h"
 
@@ -35,74 +38,239 @@ void add_box(JxlEncoder *encoder, const char *type, const uint8_t *data, size_t 
   check(JxlEncoderAddBox(encoder, type, box.data(), box.size(), JXL_FALSE));
 }
 
+/// The parts of writing a file that single images and animations have in common.
+class Encoder {
+ public:
+  Encoder(int width, int height, uint32_t channels, const cat_animation *animation, const cat_options &options)
+      : runner_(JxlThreadParallelRunnerMake(nullptr, thread_count())),
+        encoder_(JxlEncoderMake(nullptr)),
+        format_{channels, JXL_TYPE_UINT8, JXL_NATIVE_ENDIAN, 0} {
+    if (!runner_ || !encoder_) throw std::bad_alloc();
+    check(JxlEncoderSetParallelRunner(encoder_.get(), JxlThreadParallelRunner, runner_.get()));
+
+    JxlBasicInfo info;
+    JxlEncoderInitBasicInfo(&info);
+    info.xsize = width;
+    info.ysize = height;
+    info.bits_per_sample = 8;
+    info.num_color_channels = 3;
+    info.uses_original_profile = options.lossless ? JXL_TRUE : JXL_FALSE;
+    if (channels == 4) {
+      info.num_extra_channels = 1;
+      info.alpha_bits = 8;
+    }
+    if (animation) {
+      info.have_animation = JXL_TRUE;
+      info.animation.tps_numerator = 1000;
+      info.animation.tps_denominator = 1;
+      info.animation.num_loops = animation->plays;
+    }
+    check(JxlEncoderSetBasicInfo(encoder_.get(), &info));
+    // Without this, very large images are refused.
+    check(JxlEncoderSetCodestreamLevel(encoder_.get(), -1));
+
+    JxlColorEncoding color = {};
+    JxlColorEncodingSetToSRGB(&color, JXL_FALSE);
+    check(JxlEncoderSetColorEncoding(encoder_.get(), &color));
+
+    if (options.exif_size > 0 || options.xmp_size > 0) {
+      check(JxlEncoderUseBoxes(encoder_.get()));
+      if (options.exif_size > 0) add_box(encoder_.get(), "Exif", options.exif, options.exif_size, kExifOffsetSize);
+      if (options.xmp_size > 0) add_box(encoder_.get(), "xml ", options.xmp, options.xmp_size, 0);
+      JxlEncoderCloseBoxes(encoder_.get());
+    }
+
+    settings_ = JxlEncoderFrameSettingsCreate(encoder_.get(), nullptr);
+    if (options.lossless) {
+      check(JxlEncoderSetFrameLossless(settings_, JXL_TRUE));
+      check(JxlEncoderFrameSettingsSetOption(settings_, JXL_ENC_FRAME_SETTING_EFFORT, 4));
+    } else {
+      // 0 would be lossless.
+      const float distance = std::max(0.05f, JxlEncoderDistanceFromQuality(float(options.quality)));
+      check(JxlEncoderSetFrameDistance(settings_, distance));
+      check(JxlEncoderFrameSettingsSetOption(settings_, JXL_ENC_FRAME_SETTING_EFFORT, 5));
+    }
+  }
+
+  JxlEncoderFrameSettings *settings() { return settings_; }
+
+  /// Encodes one picture. The last one has to be marked, or the file is incomplete.
+  void add(const Bytes &pixels, bool is_last) {
+    check(JxlEncoderAddImageFrame(settings_, &format_, pixels.data(), pixels.size()));
+    if (is_last) JxlEncoderCloseInput(encoder_.get());
+    JxlEncoderStatus status = JXL_ENC_NEED_MORE_OUTPUT;
+    while (status == JXL_ENC_NEED_MORE_OUTPUT) {
+      if (file_.size() - used_ < size_t(1) << 15) file_.resize(std::max<size_t>(1 << 16, file_.size() * 2));
+      uint8_t *next = file_.data() + used_;
+      size_t available = file_.size() - used_;
+      status = JxlEncoderProcessOutput(encoder_.get(), &next, &available);
+      used_ = next - file_.data();
+    }
+    check(status);
+  }
+
+  Bytes finish() {
+    file_.resize(used_);
+    return std::move(file_);
+  }
+
+ private:
+  const JxlThreadParallelRunnerPtr runner_;
+  const JxlEncoderPtr encoder_;
+  const JxlPixelFormat format_;
+  JxlEncoderFrameSettings *settings_;
+  Bytes file_;
+  size_t used_ = 0;
+};
+
+class JxlWriter : public ChangeWriter {
+ public:
+  JxlWriter(const cat_animation &animation, const cat_options &options)
+      : ChangeWriter(animation.width, animation.height, 0),
+        encoder_(animation.width, animation.height, 4, &animation, options) {}
+
+ protected:
+  void write(const Bytes &picture, int duration, const Bytes *next) override {
+    Rect rect = {0, 0, width_, height_};
+    if (!shown_.empty()) {
+      rect = find(shown_, picture, [](const uint8_t *a, const uint8_t *b) { return memcmp(a, b, 4) != 0; });
+    }
+    // The next picture then only replaces a part of this one.
+    constexpr uint32_t kReference = 1;
+    JxlFrameHeader header;
+    JxlEncoderInitFrameHeader(&header);
+    header.duration = duration;
+    header.layer_info.have_crop = JXL_TRUE;
+    header.layer_info.crop_x0 = rect.left;
+    header.layer_info.crop_y0 = rect.top;
+    header.layer_info.xsize = rect.width();
+    header.layer_info.ysize = rect.height();
+    header.layer_info.blend_info.blendmode = JXL_BLEND_REPLACE;
+    header.layer_info.blend_info.source = kReference;
+    header.layer_info.save_as_reference = kReference;
+    check(JxlEncoderSetFrameHeader(encoder_.settings(), &header));
+    check(JxlEncoderSetExtraChannelBlendInfo(encoder_.settings(), 0, &header.layer_info.blend_info));
+
+    const size_t row_bytes = size_t(rect.width()) * 4;
+    Bytes part(row_bytes * rect.height());
+    for (int y = 0; y < rect.height(); y++) {
+      memcpy(&part[y * row_bytes], &picture[(size_t(rect.top + y) * width_ + rect.left) * 4], row_bytes);
+    }
+    encoder_.add(part, next == nullptr);
+    shown_ = picture;
+  }
+
+  Bytes close() override { return encoder_.finish(); }
+
+ private:
+  Encoder encoder_;
+  Bytes shown_;
+};
+
+class JxlReader : public Reader {
+ public:
+  JxlReader(const uint8_t *file, size_t size)
+      : runner_(JxlThreadParallelRunnerMake(nullptr, thread_count())), decoder_(JxlDecoderMake(nullptr)) {
+    if (!runner_ || !decoder_) throw std::bad_alloc();
+    check(JxlDecoderSetParallelRunner(decoder_.get(), JxlThreadParallelRunner, runner_.get()));
+    check(JxlDecoderSubscribeEvents(
+        decoder_.get(), JXL_DEC_BASIC_INFO | JXL_DEC_COLOR_ENCODING | JXL_DEC_FRAME | JXL_DEC_FULL_IMAGE));
+    check(JxlDecoderSetUnpremultiplyAlpha(decoder_.get(), JXL_TRUE));
+    check(JxlDecoderSetCms(decoder_.get(), *JxlGetDefaultCms()));
+    check(JxlDecoderSetInput(decoder_.get(), file, size));
+    JxlDecoderCloseInput(decoder_.get());
+  }
+
+  bool next(Pixels &pixels, int &duration) override {
+    const JxlPixelFormat format = {4, JXL_TYPE_UINT8, JXL_NATIVE_ENDIAN, 0};
+    duration = kDefaultDuration;
+    for (;;) {
+      switch (JxlDecoderProcessInput(decoder_.get())) {
+        case JXL_DEC_BASIC_INFO: {
+          check(JxlDecoderGetBasicInfo(decoder_.get(), &basic_));
+          // The decoder turns the image upright.
+          if (basic_.orientation >= JXL_ORIENT_TRANSPOSE) std::swap(basic_.xsize, basic_.ysize);
+          // Brings the brightness of HDR images into the range of a normal one.
+          if (basic_.intensity_target > 255) check(JxlDecoderSetDesiredIntensityTarget(decoder_.get(), 255));
+          break;
+        }
+        case JXL_DEC_COLOR_ENCODING: {
+          JxlColorEncoding srgb = {};
+          JxlColorEncodingSetToSRGB(&srgb, JXL_FALSE);
+          check(JxlDecoderSetOutputColorProfile(decoder_.get(), &srgb, nullptr, 0));
+          break;
+        }
+        case JXL_DEC_FRAME: {
+          JxlFrameHeader header;
+          check(JxlDecoderGetFrameHeader(decoder_.get(), &header));
+          if (basic_.have_animation && header.duration > 0 && basic_.animation.tps_numerator > 0) {
+            const double ticks = double(header.duration) * basic_.animation.tps_denominator;
+            duration = int(std::clamp(ticks * 1000 / basic_.animation.tps_numerator + 0.5, 1.0, 1e9));
+          }
+          break;
+        }
+        case JXL_DEC_NEED_IMAGE_OUT_BUFFER: {
+          size_t needed = 0;
+          check(JxlDecoderImageOutBufferSize(decoder_.get(), &format, &needed));
+          pixels_.resize(needed);
+          check(JxlDecoderSetImageOutBuffer(decoder_.get(), &format, pixels_.data(), needed));
+          break;
+        }
+        case JXL_DEC_FULL_IMAGE:
+          pixels = {pixels_.data(), size_t(basic_.xsize) * 4, int(basic_.xsize), int(basic_.ysize)};
+          return true;
+        case JXL_DEC_SUCCESS: return false;
+        default: throw Error("JPEG XL can't decode this file");
+      }
+    }
+  }
+
+ private:
+  const JxlThreadParallelRunnerPtr runner_;
+  const JxlDecoderPtr decoder_;
+  JxlBasicInfo basic_ = {};
+  Bytes pixels_;
+};
+
+/// Goes through the file without decoding the pictures.
+cat_animation read_animation(const uint8_t *file, size_t size) {
+  const auto decoder = JxlDecoderMake(nullptr);
+  if (!decoder) throw std::bad_alloc();
+  check(JxlDecoderSubscribeEvents(decoder.get(), JXL_DEC_BASIC_INFO | JXL_DEC_FRAME));
+  check(JxlDecoderSetInput(decoder.get(), file, size));
+  JxlDecoderCloseInput(decoder.get());
+  cat_animation result = {0, 0, 0, 1};
+  for (;;) {
+    const JxlDecoderStatus status = JxlDecoderProcessInput(decoder.get());
+    if (status == JXL_DEC_BASIC_INFO) {
+      JxlBasicInfo info;
+      check(JxlDecoderGetBasicInfo(decoder.get(), &info));
+      const bool swapped = info.orientation >= JXL_ORIENT_TRANSPOSE;
+      result.width = int(swapped ? info.ysize : info.xsize);
+      result.height = int(swapped ? info.xsize : info.ysize);
+      if (info.have_animation) result.plays = int(std::min<uint32_t>(info.animation.num_loops, INT32_MAX));
+    } else if (status == JXL_DEC_FRAME) {
+      result.frames++;
+    } else {
+      return result;  // The end of the file, or what is left of a damaged one.
+    }
+  }
+}
+
 }  // namespace
 
 Bytes encode_jxl(const cat_bitmap &bitmap, const cat_options &options) {
-  const auto runner = JxlThreadParallelRunnerMake(nullptr, thread_count());
-  const auto encoder = JxlEncoderMake(nullptr);
-  if (!runner || !encoder) throw std::bad_alloc();
-  check(JxlEncoderSetParallelRunner(encoder.get(), JxlThreadParallelRunner, runner.get()));
-
   const uint32_t channels = channels_of(bitmap);
-  JxlBasicInfo info;
-  JxlEncoderInitBasicInfo(&info);
-  info.xsize = bitmap.width;
-  info.ysize = bitmap.height;
-  info.bits_per_sample = 8;
-  info.num_color_channels = 3;
-  info.uses_original_profile = options.lossless ? JXL_TRUE : JXL_FALSE;
-  if (channels == 4) {
-    info.num_extra_channels = 1;
-    info.alpha_bits = 8;
-  }
-  check(JxlEncoderSetBasicInfo(encoder.get(), &info));
-  // Without this, very large images are refused.
-  check(JxlEncoderSetCodestreamLevel(encoder.get(), -1));
+  Encoder encoder(bitmap.width, bitmap.height, channels, nullptr, options);
+  const size_t row_bytes = size_t(bitmap.width) * channels;
+  Bytes pixels(row_bytes * bitmap.height);
+  copy_part(bitmap, 0, 0, bitmap.width, bitmap.height, channels, pixels.data(), row_bytes);
+  encoder.add(pixels, true);
+  return encoder.finish();
+}
 
-  JxlColorEncoding color = {};
-  JxlColorEncodingSetToSRGB(&color, JXL_FALSE);
-  check(JxlEncoderSetColorEncoding(encoder.get(), &color));
-
-  if (options.exif_size > 0 || options.xmp_size > 0) {
-    check(JxlEncoderUseBoxes(encoder.get()));
-    if (options.exif_size > 0) add_box(encoder.get(), "Exif", options.exif, options.exif_size, kExifOffsetSize);
-    if (options.xmp_size > 0) add_box(encoder.get(), "xml ", options.xmp, options.xmp_size, 0);
-    JxlEncoderCloseBoxes(encoder.get());
-  }
-
-  JxlEncoderFrameSettings *frame = JxlEncoderFrameSettingsCreate(encoder.get(), nullptr);
-  if (options.lossless) {
-    check(JxlEncoderSetFrameLossless(frame, JXL_TRUE));
-    check(JxlEncoderFrameSettingsSetOption(frame, JXL_ENC_FRAME_SETTING_EFFORT, 4));
-  } else {
-    // 0 would be lossless.
-    const float distance = std::max(0.05f, JxlEncoderDistanceFromQuality(float(options.quality)));
-    check(JxlEncoderSetFrameDistance(frame, distance));
-    check(JxlEncoderFrameSettingsSetOption(frame, JXL_ENC_FRAME_SETTING_EFFORT, 5));
-  }
-
-  Bytes file;
-  {
-    const size_t row_bytes = size_t(bitmap.width) * channels;
-    Bytes pixels(row_bytes * bitmap.height);
-    copy_part(bitmap, 0, 0, bitmap.width, bitmap.height, channels, pixels.data(), row_bytes);
-    const JxlPixelFormat format = {channels, JXL_TYPE_UINT8, JXL_NATIVE_ENDIAN, 0};
-    check(JxlEncoderAddImageFrame(frame, &format, pixels.data(), pixels.size()));
-  }
-  JxlEncoderCloseInput(encoder.get());
-
-  size_t used = 0;
-  JxlEncoderStatus status = JXL_ENC_NEED_MORE_OUTPUT;
-  while (status == JXL_ENC_NEED_MORE_OUTPUT) {
-    file.resize(std::max<size_t>(1 << 16, file.size() * 2));
-    uint8_t *next = file.data() + used;
-    size_t available = file.size() - used;
-    status = JxlEncoderProcessOutput(encoder.get(), &next, &available);
-    used = next - file.data();
-  }
-  check(status);
-  file.resize(used);
-  return file;
+std::unique_ptr<Writer> write_jxl(const cat_animation &animation, const cat_options &options) {
+  return std::make_unique<JxlWriter>(animation, options);
 }
 
 bool is_jxl(const uint8_t *file, size_t size) {
@@ -163,47 +331,18 @@ Info read_jxl_info(const uint8_t *file, size_t size) {
 }
 
 void decode_jxl(const uint8_t *file, size_t size, int shrink, const cat_bitmap &bitmap) {
-  const auto runner = JxlThreadParallelRunnerMake(nullptr, thread_count());
-  const auto decoder = JxlDecoderMake(nullptr);
-  if (!runner || !decoder) throw std::bad_alloc();
-  check(JxlDecoderSetParallelRunner(decoder.get(), JxlThreadParallelRunner, runner.get()));
-  check(JxlDecoderSubscribeEvents(decoder.get(), JXL_DEC_BASIC_INFO | JXL_DEC_COLOR_ENCODING | JXL_DEC_FULL_IMAGE));
-  check(JxlDecoderSetUnpremultiplyAlpha(decoder.get(), JXL_TRUE));
-  check(JxlDecoderSetCms(decoder.get(), *JxlGetDefaultCms()));
-  check(JxlDecoderSetInput(decoder.get(), file, size));
-  JxlDecoderCloseInput(decoder.get());
+  JxlReader reader(file, size);
+  Pixels pixels;
+  int duration;
+  // Of an animation, only the first picture.
+  if (!reader.next(pixels, duration)) throw Error("JPEG XL can't decode this file");
+  write_shrunk(pixels, shrink, bitmap);
+}
 
-  const JxlPixelFormat format = {4, JXL_TYPE_UINT8, JXL_NATIVE_ENDIAN, 0};
-  JxlBasicInfo info = {};
-  Bytes pixels;
-  for (;;) {
-    switch (JxlDecoderProcessInput(decoder.get())) {
-      case JXL_DEC_BASIC_INFO: {
-        check(JxlDecoderGetBasicInfo(decoder.get(), &info));
-        if (info.orientation >= JXL_ORIENT_TRANSPOSE) std::swap(info.xsize, info.ysize);
-        // Brings the brightness of HDR images into the range of a normal one.
-        if (info.intensity_target > 255) check(JxlDecoderSetDesiredIntensityTarget(decoder.get(), 255));
-        break;
-      }
-      case JXL_DEC_COLOR_ENCODING: {
-        JxlColorEncoding srgb = {};
-        JxlColorEncodingSetToSRGB(&srgb, JXL_FALSE);
-        check(JxlDecoderSetOutputColorProfile(decoder.get(), &srgb, nullptr, 0));
-        break;
-      }
-      case JXL_DEC_NEED_IMAGE_OUT_BUFFER: {
-        size_t needed = 0;
-        check(JxlDecoderImageOutBufferSize(decoder.get(), &format, &needed));
-        pixels.resize(needed);
-        check(JxlDecoderSetImageOutBuffer(decoder.get(), &format, pixels.data(), needed));
-        break;
-      }
-      case JXL_DEC_FULL_IMAGE:  // Of an animation, only the first image.
-        write_shrunk({pixels.data(), size_t(info.xsize) * 4, int(info.xsize), int(info.ysize)}, shrink, bitmap);
-        return;
-      default: throw Error("JPEG XL can't decode this file");
-    }
-  }
+std::unique_ptr<Reader> read_jxl(const uint8_t *file, size_t size) {
+  auto reader = std::make_unique<JxlReader>(file, size);
+  reader->info = read_animation(file, size);
+  return reader;
 }
 
 }  // namespace cat

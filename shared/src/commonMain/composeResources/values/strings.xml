@@ -84,4 +84,8 @@
     <string name="appearance_dark">Dark</string>
     <string name="error_open_some">Some of the images can’t be opened.</string>
     <string name="error_convert_some">Some images could not be converted. They are still open.</string>
+    <string name="animation_lost">%1$s files can’t be animated. Only the first picture is saved.</string>
+    <string name="no_metadata">%1$s files have no room for metadata.</string>
+    <string name="play">Play</string>
+    <string name="pause">Pause</string>
 </resources>
