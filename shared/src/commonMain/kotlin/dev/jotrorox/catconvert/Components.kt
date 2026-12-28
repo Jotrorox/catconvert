@@ -277,19 +277,6 @@ fun InfoRow(label: String, value: String, modifier: Modifier = Modifier) {
     }
 }
 
-/** A label with a [Toggle] that is tapped from anywhere in the row. */
-@Composable
-fun ControlRow(label: String, modifier: Modifier, control: @Composable () -> Unit) {
-    Row(
-        modifier = modifier.heightIn(min = 48.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-        control()
-    }
-}
-
 @Composable
 fun ErrorText(text: String) {
     Text(text, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)

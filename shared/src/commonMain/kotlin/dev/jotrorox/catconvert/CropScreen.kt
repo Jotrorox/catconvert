@@ -84,6 +84,9 @@ fun CropScreen(model: ConverterViewModel) {
     }
     var shape by rememberSaveable { mutableStateOf(CropShape.of(photo.edit.crop)) }
     val crop = frame.toPixels(size, shape.ratio)
+    // The model lets go of it while this screen still fades out.
+    var lastImage by remember { mutableStateOf(model.cropImage) }
+    model.cropImage?.let { lastImage = it }
 
     Column(
         modifier = Modifier.fillMaxSize().aboveTabBar().padding(vertical = 16.dp),
@@ -91,7 +94,7 @@ fun CropScreen(model: ConverterViewModel) {
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-            when (val image = model.cropImage) {
+            when (val image = lastImage) {
                 null -> Spinner()
                 else -> CropFrame(image, turns, mirrored, size.toSize(), frame, shape.ratio, onChange = { frame = it })
             }

@@ -17,12 +17,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -358,10 +356,7 @@ private fun ResolutionPanel(settings: ConvertSettings, model: ConverterViewModel
     ScalingField(settings, model::update)
 
     Expandable(stringResource(Res.string.anamorphic), anamorphicOpen, { anamorphicOpen = it }) {
-        ControlRow(
-            label = stringResource(Res.string.stretch),
-            modifier = Modifier.toggleable(settings.stretch, role = Role.Switch, onValueChange = model::setStretch),
-        ) { Toggle(settings.stretch) }
+        ToggleRow(stringResource(Res.string.stretch), settings.stretch, model::setStretch)
         Text(
             text = stringResource(Res.string.stretch_hint),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -416,21 +411,15 @@ private fun MetadataPanel(
         return@Panel
     }
     val sourceName = model.photo?.name.orEmpty()
-    ControlRow(
-        label = stringResource(Res.string.keep_metadata),
-        modifier = Modifier.toggleable(settings.keepMetadata, role = Role.Switch) {
-            onChange(settings.copy(keepMetadata = it))
-        },
-    ) { Toggle(settings.keepMetadata) }
+    ToggleRow(stringResource(Res.string.keep_metadata), settings.keepMetadata) {
+        onChange(settings.copy(keepMetadata = it))
+    }
 
     if (settings.keepMetadata && model.hasLocation) {
         Column {
-            ControlRow(
-                label = stringResource(Res.string.keep_location),
-                modifier = Modifier.toggleable(settings.keepLocation, role = Role.Switch) {
-                    onChange(settings.copy(keepLocation = it))
-                },
-            ) { Toggle(settings.keepLocation) }
+            ToggleRow(stringResource(Res.string.keep_location), settings.keepLocation) {
+                onChange(settings.copy(keepLocation = it))
+            }
             val hint = when {
                 settings.keepLocation -> Res.string.location_kept
                 model.isBatch -> Res.string.location_removed_batch

@@ -3,6 +3,7 @@ package dev.jotrorox.catconvert
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -17,6 +18,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -63,12 +65,14 @@ fun HomeScreen(model: ConverterViewModel, dark: Boolean) = Page {
     }
 
     val opening = model.opening
+    val source = remember { MutableInteractionSource() }
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .sinks(source, to = 0.98f)
             .clip(RoundedCornerShape(25.dp))
             .background(MaterialTheme.colorScheme.primaryContainer)
-            .clickable(enabled = opening == null, role = Role.Button, onClick = pickImage)
+            .clickable(source, PressIndication, enabled = opening == null, role = Role.Button, onClick = pickImage)
             .heightIn(min = 180.dp)
             .padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,

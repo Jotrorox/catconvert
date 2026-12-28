@@ -1,17 +1,18 @@
 package dev.jotrorox.catconvert
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.add
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -24,19 +25,21 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import dev.jotrorox.catconvert.resources.Res
@@ -59,7 +62,7 @@ val LocalTabBarInsets = compositionLocalOf { WindowInsets() }
 @Composable
 fun Modifier.aboveTabBar(): Modifier = windowInsetsPadding(LocalTabBarInsets.current)
 
-private val BarShape = RoundedCornerShape(22.dp)
+private val BarShape = RoundedCornerShape(26.dp)
 
 /** Floats above the page, as low as the home indicator allows and above the buttons some Android phones have there. */
 @Composable
@@ -77,7 +80,7 @@ fun TabBar(selected: Tab, onSelect: (Tab) -> Unit) {
             Modifier
                 .dropShadow(
                     BarShape,
-                    Shadow(radius = 20.dp, color = Color(0xFF5A1E2D).copy(alpha = 0.18f), offset = DpOffset(0.dp, 6.dp)),
+                    Shadow(radius = 20.dp, color = Color.Black.copy(alpha = 0.14f), offset = DpOffset(0.dp, 6.dp)),
                 )
                 .clip(BarShape)
                 .background(colors.surfaceContainer.copy(alpha = 0.94f))
@@ -90,34 +93,36 @@ fun TabBar(selected: Tab, onSelect: (Tab) -> Unit) {
     }
 }
 
-/** The selected tab is filled in and in the accent color. */
+/** The selected tab is filled in, in the accent color and a little larger. */
 @Composable
 private fun TabItem(tab: Tab, isSelected: Boolean, onSelect: () -> Unit) {
-    val (icon, label) = when (tab) {
-        Tab.SETTINGS -> (if (isSelected) Res.drawable.ic_settings_filled else Res.drawable.ic_settings) to Res.string.nav_settings
-        Tab.HOME -> (if (isSelected) Res.drawable.ic_home_filled else Res.drawable.ic_home) to Res.string.nav_home
-        Tab.HISTORY -> (if (isSelected) Res.drawable.ic_history_filled else Res.drawable.ic_history) to Res.string.nav_history
+    val (icon, filledIcon, name) = when (tab) {
+        Tab.SETTINGS -> Triple(Res.drawable.ic_settings, Res.drawable.ic_settings_filled, Res.string.nav_settings)
+        Tab.HOME -> Triple(Res.drawable.ic_home, Res.drawable.ic_home_filled, Res.string.nav_home)
+        Tab.HISTORY -> Triple(Res.drawable.ic_history, Res.drawable.ic_history_filled, Res.string.nav_history)
     }
+    val label = stringResource(name)
+    val source = remember { MutableInteractionSource() }
     val color by animateColorAsState(
         MaterialTheme.colorScheme.run { if (isSelected) primary else onSurfaceVariant },
+        tween(180),
     )
-    Column(
+    val filled by animateFloatAsState(if (isSelected) 1f else 0f, tween(180))
+    val scale by animateFloatAsState(if (isSelected) 1.1f else 1f, spring(dampingRatio = 0.5f, stiffness = 500f))
+    Box(
         modifier = Modifier
-            .width(88.dp)
+            .size(width = 84.dp, height = 52.dp)
             .clip(BarShape)
-            .selectable(isSelected, role = Role.Tab, onClick = onSelect)
-            .heightIn(min = 44.dp)
-            .padding(vertical = 4.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
+            .selectable(isSelected, source, FocusIndication, role = Role.Tab, onClick = withTick(onSelect))
+            .semantics { contentDescription = label }
+            .sinks(source, to = 0.8f)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            },
+        contentAlignment = Alignment.Center,
     ) {
-        Icon(painterResource(icon), null, Modifier.size(20.dp), tint = color)
-        Text(
-            text = stringResource(label),
-            color = color,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            style = MaterialTheme.typography.labelSmall,
-        )
+        Icon(painterResource(icon), null, Modifier.size(27.dp).graphicsLayer { alpha = 1 - filled }, tint = color)
+        Icon(painterResource(filledIcon), null, Modifier.size(27.dp).graphicsLayer { alpha = filled }, tint = color)
     }
 }

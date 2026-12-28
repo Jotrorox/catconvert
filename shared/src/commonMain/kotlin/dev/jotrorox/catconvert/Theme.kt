@@ -43,23 +43,24 @@ private val LightColors = lightColorScheme(
     inverseOnSurface = Color(0xFFFFFFFF),
 )
 
+// Nearly gray, with less pink than the desktop app has in the dark.
 private val DarkColors = darkColorScheme(
     primary = Color(0xFFEE7A9B),
     onPrimary = Color(0xFF2A0F19),
-    primaryContainer = Color(0xFF4F2433),
+    primaryContainer = Color(0xFF402A31),
     onPrimaryContainer = Color(0xFFF8A7BE),
-    background = Color(0xFF1C1216),
-    onBackground = Color(0xFFF7E8EB),
-    surface = Color(0xFF1C1216),
-    onSurface = Color(0xFFF7E8EB),
-    onSurfaceVariant = Color(0xFFB99CA3),
-    surfaceContainerLowest = Color(0xFF1C1216),
-    surfaceContainer = Color(0xFF2A1B21),
-    surfaceContainerHighest = Color(0xFF3D2A31),
-    outline = Color(0xFFB99CA3),
-    outlineVariant = Color(0xFF42303A),
-    inverseSurface = Color(0xFF3D2932),
-    inverseOnSurface = Color(0xFFFBEEF1),
+    background = Color(0xFF161415),
+    onBackground = Color(0xFFF3ECED),
+    surface = Color(0xFF161415),
+    onSurface = Color(0xFFF3ECED),
+    onSurfaceVariant = Color(0xFFAEA2A4),
+    surfaceContainerLowest = Color(0xFF161415),
+    surfaceContainer = Color(0xFF221F20),
+    surfaceContainerHighest = Color(0xFF363132),
+    outline = Color(0xFFAEA2A4),
+    outlineVariant = Color(0xFF403A3C),
+    inverseSurface = Color(0xFF3A3536),
+    inverseOnSurface = Color(0xFFF7F1F2),
 )
 
 @Composable
@@ -97,7 +98,6 @@ private fun typography(): Typography {
         bodyLarge = text(16, 23),
         bodyMedium = text(15, 21),
         bodySmall = text(13, 18),
-        labelSmall = text(11, 14, FontWeight.SemiBold),
     )
 }
 

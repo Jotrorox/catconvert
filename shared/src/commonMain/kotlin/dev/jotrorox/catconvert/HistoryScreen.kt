@@ -3,6 +3,7 @@ package dev.jotrorox.catconvert
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -85,21 +86,23 @@ fun HistoryScreen(model: ConverterViewModel) = LazyColumn(
             }
         }
     }
-    items(model.history, key = { it.id }) { HistoryRow(model, it) }
+    items(model.history, key = { it.id }) { HistoryRow(model, it, Modifier.animateItem()) }
 }
 
 @Composable
-private fun HistoryRow(model: ConverterViewModel, entry: HistoryEntry) {
+private fun HistoryRow(model: ConverterViewModel, entry: HistoryEntry, modifier: Modifier) {
+    val source = remember { MutableInteractionSource() }
     var menuOpen by remember { mutableStateOf(false) }
     val thumbnail by produceState<ImageBitmap?>(null, entry.folder) { value = model.thumbnail(entry) }
     val isKept = entry.folder != null
     Row(
-        modifier = Modifier
+        modifier = modifier
             .widthIn(max = PAGE_WIDTH)
             .fillMaxWidth()
+            .sinks(source, to = 0.98f)
             .clip(RoundedCornerShape(20.dp))
             .background(MaterialTheme.colorScheme.surfaceContainer)
-            .clickable(enabled = isKept, role = Role.Button) { model.openEntry(entry) }
+            .clickable(source, PressIndication, enabled = isKept, role = Role.Button) { model.openEntry(entry) }
             .padding(start = 10.dp, top = 10.dp, bottom = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,

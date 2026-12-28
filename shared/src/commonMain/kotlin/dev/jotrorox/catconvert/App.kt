@@ -1,5 +1,11 @@
 package dev.jotrorox.catconvert
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -84,21 +90,49 @@ fun App(inbox: Inbox = remember { Inbox() }) {
             val tabBar = WindowInsets(bottom = padding.calculateBottomPadding())
             CompositionLocalProvider(LocalTabBarInsets provides tabBar) {
                 Box(Modifier.fillMaxSize().padding(besideTabBar).consumeWindowInsets(besideTabBar).imePadding()) {
-                    when (model.tab) {
-                        Tab.SETTINGS -> SettingsScreen(model)
-                        Tab.HOME -> when {
-                            model.photos.isEmpty() -> HomeScreen(model, dark)
-                            model.isCropping -> CropScreen(model)
-                            model.isComparing -> CompareScreen(model)
-                            else -> ConverterScreen(model)
-                        }
-                        Tab.HISTORY -> when (val opened = model.openedEntry) {
-                            null -> HistoryScreen(model)
-                            else -> EntryScreen(model, opened)
-                        }
-                    }
+                    Screens(model, dark)
                 }
             }
+        }
+    }
+}
+
+private enum class Screen { SETTINGS, HOME, CROP, COMPARE, CONVERTER, HISTORY, ENTRY }
+
+/** The [opened] entry stays here while its screen fades out. */
+private data class Shown(val screen: Screen, val opened: OpenedEntry? = null)
+
+/** What is on screen. The next one fades in and comes a little closer. */
+@Composable
+private fun Screens(model: ConverterViewModel, dark: Boolean) {
+    val opened = model.openedEntry
+    val shown = when (model.tab) {
+        Tab.SETTINGS -> Shown(Screen.SETTINGS)
+        Tab.HOME -> when {
+            model.photos.isEmpty() -> Shown(Screen.HOME)
+            model.isCropping -> Shown(Screen.CROP)
+            model.isComparing -> Shown(Screen.COMPARE)
+            else -> Shown(Screen.CONVERTER)
+        }
+        Tab.HISTORY -> if (opened == null) Shown(Screen.HISTORY) else Shown(Screen.ENTRY, opened)
+    }
+    AnimatedContent(
+        targetState = shown,
+        modifier = Modifier.fillMaxSize(),
+        transitionSpec = {
+            val enter = fadeIn(tween(200, delayMillis = 50)) + scaleIn(tween(250), initialScale = 0.98f)
+            ContentTransform(enter, fadeOut(tween(90)), sizeTransform = null)
+        },
+        contentKey = { it.screen },
+    ) { (screen, entry) ->
+        when (screen) {
+            Screen.SETTINGS -> SettingsScreen(model)
+            Screen.HOME -> HomeScreen(model, dark)
+            Screen.CROP -> CropScreen(model)
+            Screen.COMPARE -> CompareScreen(model)
+            Screen.CONVERTER -> ConverterScreen(model)
+            Screen.HISTORY -> HistoryScreen(model)
+            Screen.ENTRY -> if (entry != null) EntryScreen(model, entry)
         }
     }
 }

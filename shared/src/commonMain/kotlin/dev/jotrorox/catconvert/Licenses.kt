@@ -60,6 +60,7 @@ fun LicensesPanel() {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
                         .clickable(role = Role.Button) { opened = name }
                         .heightIn(min = 48.dp),
                     verticalAlignment = Alignment.CenterVertically,
