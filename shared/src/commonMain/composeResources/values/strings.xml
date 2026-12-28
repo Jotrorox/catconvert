@@ -52,7 +52,7 @@
     <string name="settings_global">General</string>
     <string name="version">Version</string>
     <string name="licenses">Open-source licenses</string>
-    <string name="licenses_hint">The fonts, and the libraries that read and write some of the file types.</string>
+    <string name="licenses_hint">The fonts and icons, and the libraries that read and write some of the file types.</string>
     <string name="error_open">This file can’t be opened.</string>
     <string name="error_convert">The conversion failed. Try a smaller size or another file type.</string>
     <string name="error_save">The file could not be saved.</string>

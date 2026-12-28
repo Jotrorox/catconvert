@@ -33,7 +33,7 @@ import dev.jotrorox.catconvert.resources.licenses
 import dev.jotrorox.catconvert.resources.licenses_hint
 import org.jetbrains.compose.resources.stringResource
 
-/** The libraries in codecs/CMakeLists.txt and the fonts in composeResources/font, whose licenses have to come with the app, in files/licenses. */
+/** The libraries in codecs/CMakeLists.txt, and the fonts and icons in composeResources, whose licenses have to come with the app, in files/licenses. */
 private val libraries = mapOf(
     "Brotli" to "MIT",
     "Grandstander" to "OFL 1.1",
@@ -43,6 +43,7 @@ private val libraries = mapOf(
     "libjxl" to "BSD",
     "libwebp" to "BSD",
     "Mali" to "OFL 1.1",
+    "Phosphor" to "MIT",
     "skcms" to "BSD",
 )
 

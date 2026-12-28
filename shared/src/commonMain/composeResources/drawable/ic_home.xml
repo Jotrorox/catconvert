@@ -1,17 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Phosphor: house, bold -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"
-    android:viewportWidth="40"
-    android:viewportHeight="40">
-    <group
-        android:translateX="3.5"
-        android:translateY="1.8333">
-        <path
-            android:strokeColor="#1E1E1E"
-            android:strokeWidth="3"
-            android:strokeLineCap="round"
-            android:strokeLineJoin="round"
-            android:pathData="M11.5 34.8333V18.1667H21.5V34.8333M1.5 13.1667L16.5 1.5L31.5 13.1667V31.5C31.5 32.3841 31.1488 33.2319 30.5237 33.857C29.8986 34.4821 29.0507 34.8333 28.1667 34.8333H4.83333C3.94928 34.8333 3.10143 34.4821 2.47631 33.857C1.85119 33.2319 1.5 32.3841 1.5 31.5V13.1667Z" />
-    </group>
+    android:viewportWidth="256"
+    android:viewportHeight="256">
+    <path
+        android:fillColor="#1E1E1E"
+        android:pathData="M222.14,105.85l-80-80a20,20,0,0,0-28.28,0l-80,80A19.86,19.86,0,0,0,28,120v96a12,12,0,0,0,12,12h64a12,12,0,0,0,12-12V164h24v52a12,12,0,0,0,12,12h64a12,12,0,0,0,12-12V120A19.86,19.86,0,0,0,222.14,105.85ZM204,204H164V152a12,12,0,0,0-12-12H104a12,12,0,0,0-12,12v52H52V121.65l76-76,76,76Z" />
 </vector>
