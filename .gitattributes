@@ -13,3 +13,6 @@
 *.mov  binary
 *.wav  binary
 *.flac binary
+
+*.jar  binary
+*.bat  text eol=crlf

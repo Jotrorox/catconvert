@@ -1,0 +1,16 @@
+# Pinned tools and tasks: `mise install`, `mise tasks`, `mise run <task>`.
+
+[tools]
+java = "zulu-17.68.203.0"
+
+[tasks.android]
+description = "Build the Android debug app and install it on the connected device"
+run = "./gradlew :androidApp:installDebug"
+
+[tasks.build-android]
+description = "Build the Android debug APK"
+run = "./gradlew :androidApp:assembleDebug"
+
+[tasks.build-ios]
+description = "Build the iOS app for the simulator (macOS with Xcode)"
+run = "xcodebuild -project iosApp/iosApp.xcodeproj -scheme iosApp -configuration Debug -sdk iphonesimulator -derivedDataPath iosApp/build build"

@@ -1,3 +1,17 @@
+# --- Gradle / Kotlin / Android ---
+.gradle/
+.kotlin/
+build/
+local.properties
+captures/
+*.apk
+*.aab
+
+# --- Xcode ---
+xcuserdata/
+*.xcodeproj/project.xcworkspace/
+DerivedData/
+
 # --- Secrets / env ---
 .env
 .env.*
@@ -6,6 +20,10 @@
 *.pfx
 *.keystore
 *.jks
+keystore.properties
+
+# --- Local tool config ---
+mise.local.toml
 
 # --- OS / editors ---
 .DS_Store
@@ -13,6 +31,7 @@
 Thumbs.db
 Desktop.ini
 .idea/
+*.iml
 .vscode/
 *.swp
 *~

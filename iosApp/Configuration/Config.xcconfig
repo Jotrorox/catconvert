@@ -1,0 +1,7 @@
+// Your Apple developer team ID; needed to run on a real device.
+DEVELOPMENT_TEAM =
+
+PRODUCT_NAME = CatConvert
+PRODUCT_BUNDLE_IDENTIFIER = dev.jotrorox.catconvert
+MARKETING_VERSION = 0.1.0
+CURRENT_PROJECT_VERSION = 1
