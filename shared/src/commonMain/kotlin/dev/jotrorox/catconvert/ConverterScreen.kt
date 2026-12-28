@@ -5,6 +5,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -19,6 +20,9 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
@@ -42,11 +46,19 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.OffsetMapping
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.input.TransformedText
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -84,9 +96,13 @@ import dev.jotrorox.catconvert.resources.location_removed_batch
 import dev.jotrorox.catconvert.resources.lossless
 import dev.jotrorox.catconvert.resources.lossy
 import dev.jotrorox.catconvert.resources.metadata
+import dev.jotrorox.catconvert.resources.name_pattern
 import dev.jotrorox.catconvert.resources.no_metadata
 import dev.jotrorox.catconvert.resources.not_available
 import dev.jotrorox.catconvert.resources.original_size
+import dev.jotrorox.catconvert.resources.part_date
+import dev.jotrorox.catconvert.resources.part_name
+import dev.jotrorox.catconvert.resources.part_number
 import dev.jotrorox.catconvert.resources.pixel_size
 import dev.jotrorox.catconvert.resources.quality
 import dev.jotrorox.catconvert.resources.remove_entry
@@ -107,6 +123,8 @@ import dev.jotrorox.catconvert.resources.tag_custom
 import dev.jotrorox.catconvert.resources.tag_date_time
 import dev.jotrorox.catconvert.resources.tag_filename
 import dev.jotrorox.catconvert.resources.tag_lens
+import dev.jotrorox.catconvert.resources.this_image
+import dev.jotrorox.catconvert.resources.use_pattern
 import dev.jotrorox.catconvert.resources.width
 import kotlin.math.roundToInt
 import org.jetbrains.compose.resources.painterResource
@@ -136,18 +154,19 @@ fun ConverterScreen(model: ConverterViewModel) {
         }
         if (model.isBatch) PhotoStrip(model.photos, photo, model::select)
         ComparePreview(
-            original = model.preview ?: photo.thumbnail,
-            animation = model.animation,
+            original = model.original,
+            placeholder = photo.thumbnail,
             fileSize = photo.fileSize,
             result = model.result,
             isConverting = model.isConverting,
+            onZoom = { model.isComparing = model.original != null },
         )
         if (model.conversionFailed) ErrorText(stringResource(Res.string.error_convert))
 
         TextButton(
             onClick = model::startCrop,
             modifier = Modifier.align(Alignment.CenterHorizontally),
-            enabled = model.preview != null,
+            enabled = model.original != null,
         ) {
             Icon(painterResource(Res.drawable.ic_crop), null, Modifier.size(20.dp))
             Text(stringResource(Res.string.crop), Modifier.padding(start = 8.dp))
@@ -163,7 +182,7 @@ fun ConverterScreen(model: ConverterViewModel) {
         FormatPanel(settings, model.losesAnimation, model::update)
         if (model.isBatch) ScalePanel(model, settings) else ResolutionPanel(settings, model)
         MetadataPanel(settings, model, model::update)
-        FilePanel(model, photo.outputName, settings.format)
+        FilePanel(model, photo, settings.format)
 
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             OutlinedButton(
@@ -241,7 +260,7 @@ private fun FormatPanel(
     var advancedOpen by rememberSaveable { mutableStateOf(false) }
     var qualityOpen by rememberSaveable { mutableStateOf(false) }
     val canBeLossless = settings.format in losslessFormats
-    val isLossless = !settings.format.lossy || (settings.lossless && canBeLossless)
+    val isLossless = settings.isLossless
 
     SelectField(
         label = stringResource(Res.string.format),
@@ -267,17 +286,7 @@ private fun FormatPanel(
         )
     }
 
-    Column {
-        val label = stringResource(Res.string.compression)
-        InfoRow(label, if (isLossless) stringResource(Res.string.lossless) else "${settings.compression} %")
-        Slider(
-            value = settings.compression.toFloat(),
-            onValueChange = { onChange(settings.copy(compression = it.roundToInt())) },
-            modifier = Modifier.semantics { contentDescription = label },
-            enabled = !isLossless,
-            valueRange = 0f..100f,
-        )
-    }
+    CompressionSlider(settings, onChange)
 
     Expandable(stringResource(Res.string.advanced), advancedOpen, { advancedOpen = it }) {
         InfoRow(stringResource(Res.string.encoder), encoderName(settings.format))
@@ -300,6 +309,21 @@ private fun FormatPanel(
             InfoRow(quality, value)
         }
     }
+}
+
+private val ConvertSettings.isLossless: Boolean get() = !format.lossy || (lossless && format in losslessFormats)
+
+@Composable
+internal fun CompressionSlider(settings: ConvertSettings, onChange: (ConvertSettings) -> Unit) = Column {
+    val label = stringResource(Res.string.compression)
+    InfoRow(label, if (settings.isLossless) stringResource(Res.string.lossless) else "${settings.compression} %")
+    Slider(
+        value = settings.compression.toFloat(),
+        onValueChange = { onChange(settings.copy(compression = it.roundToInt())) },
+        modifier = Modifier.semantics { contentDescription = label },
+        enabled = !settings.isLossless,
+        valueRange = 0f..100f,
+    )
 }
 
 @Composable
@@ -509,7 +533,7 @@ private fun MetadataTag.label(): String = stringResource(
 @Composable
 private fun FilePanel(
     model: ConverterViewModel,
-    name: String,
+    photo: Photo,
     format: ImageFormat,
 ) = Panel(stringResource(Res.string.filename)) {
     if (saveTargets.size > 1) {
@@ -529,12 +553,71 @@ private fun FilePanel(
             }
         }
     }
-    InputField(
-        label = stringResource(Res.string.filename),
-        value = name,
-        onValueChange = model::rename,
-        showLabel = false,
-        suffix = ".${format.extension}",
-        isError = name.isBlank(),
-    )
+    val name = model.nameOf(photo)
+    if (model.isBatch) PatternField(model.namePattern, format, onChange = { model.namePattern = it })
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        InputField(
+            label = stringResource(if (model.isBatch) Res.string.this_image else Res.string.filename),
+            value = name,
+            onValueChange = model::rename,
+            modifier = Modifier.weight(1f),
+            showLabel = model.isBatch,
+            suffix = ".${format.extension}",
+            isError = name.isBlank(),
+        )
+        if (model.isBatch && photo.customName != null) {
+            IconButton(onClick = { model.rename(null) }) {
+                val label = stringResource(Res.string.use_pattern)
+                Icon(painterResource(Res.drawable.ic_close), label, Modifier.size(20.dp))
+            }
+        }
+    }
+}
+
+/** One name for all photos of a batch. The parts that differ are put in with a tap and stand out in the text. */
+@Composable
+private fun PatternField(pattern: String, format: ImageFormat, onChange: (String) -> Unit) {
+    // Starts with the cursor at the end, which is where the first part should go.
+    val initial = TextFieldValue(pattern, TextRange(pattern.length))
+    var state by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(initial) }
+    val value = if (state.text == pattern) state else initial
+    fun change(new: TextFieldValue) {
+        state = new
+        onChange(new.text)
+    }
+
+    val label = stringResource(Res.string.name_pattern)
+    val partStyle = MaterialTheme.colorScheme.run { SpanStyle(onPrimaryContainer, background = primaryContainer) }
+    BasicTextField(
+        value = value,
+        onValueChange = { change(keepPartsWhole(value, it)) },
+        modifier = Modifier.semantics { contentDescription = label },
+        singleLine = true,
+        textStyle = fieldTextStyle(),
+        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+        visualTransformation = { text ->
+            val parts = partsIn(text.text).map { AnnotatedString.Range(partStyle, it.first, it.last + 1) }
+            TransformedText(AnnotatedString(text.text, parts), OffsetMapping.Identity)
+        },
+    ) { field -> FieldBox(label, ".${format.extension}", isError = false) { field() } }
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        for (part in NamePart.entries) {
+            val name = stringResource(
+                when (part) {
+                    NamePart.NAME -> Res.string.part_name
+                    NamePart.NUMBER -> Res.string.part_number
+                    NamePart.DATE -> Res.string.part_date
+                    NamePart.WIDTH -> Res.string.width
+                    NamePart.HEIGHT -> Res.string.height
+                    NamePart.FORMAT -> Res.string.format
+                },
+            )
+            AssistChip(
+                onClick = { change(value.insert(part)) },
+                label = { Text(name) },
+                leadingIcon = { Icon(painterResource(Res.drawable.ic_add), null, Modifier.size(16.dp)) },
+            )
+        }
+    }
 }

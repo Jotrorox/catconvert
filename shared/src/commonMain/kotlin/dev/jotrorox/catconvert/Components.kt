@@ -52,6 +52,8 @@ import org.jetbrains.compose.resources.painterResource
 
 private val FieldShape = RoundedCornerShape(10.dp)
 
+internal val PAGE_WIDTH = 520.dp
+
 /** A scrolling page, kept to phone width on tablets. Tapping beside a field closes the keyboard. */
 @Composable
 fun Page(scrollState: ScrollState = rememberScrollState(), content: @Composable ColumnScope.() -> Unit) {
@@ -64,7 +66,7 @@ fun Page(scrollState: ScrollState = rememberScrollState(), content: @Composable 
         contentAlignment = Alignment.TopCenter,
     ) {
         Column(
-            modifier = Modifier.widthIn(max = 520.dp).fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp),
+            modifier = Modifier.widthIn(max = PAGE_WIDTH).fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
             content = content,
         )
@@ -205,31 +207,38 @@ fun InputField(
     isError: Boolean = false,
     readOnly: Boolean = false,
 ) {
-    val colors = MaterialTheme.colorScheme
     BasicTextField(
         value = value,
         onValueChange = onValueChange,
         modifier = modifier.semantics { contentDescription = label },
         readOnly = readOnly,
         singleLine = true,
-        textStyle = MaterialTheme.typography.titleSmall.copy(color = colors.onSurface),
-        cursorBrush = SolidColor(colors.primary),
+        textStyle = fieldTextStyle(),
+        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
         keyboardOptions = KeyboardOptions(keyboardType = keyboardType, imeAction = ImeAction.Done),
-    ) { field ->
-        Row(
-            modifier = Modifier
-                .clip(FieldShape)
-                .background(colors.surfaceContainerLowest)
-                .border(1.dp, if (isError) colors.error else colors.surfaceContainerHighest, FieldShape)
-                .heightIn(min = 48.dp)
-                .padding(horizontal = 14.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (showLabel) Hint(label)
-            Box(Modifier.weight(1f)) { field() }
-            if (suffix != null) Hint(suffix)
-        }
+    ) { field -> FieldBox(label.takeIf { showLabel }, suffix, isError) { field() } }
+}
+
+@Composable
+internal fun fieldTextStyle() = MaterialTheme.typography.titleSmall.copy(color = MaterialTheme.colorScheme.onSurface)
+
+/** What is around the text of a field. */
+@Composable
+internal fun FieldBox(label: String?, suffix: String?, isError: Boolean, field: @Composable () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Row(
+        modifier = Modifier
+            .clip(FieldShape)
+            .background(colors.surfaceContainerLowest)
+            .border(1.dp, if (isError) colors.error else colors.surfaceContainerHighest, FieldShape)
+            .heightIn(min = 48.dp)
+            .padding(horizontal = 14.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (label != null) Hint(label)
+        Box(Modifier.weight(1f)) { field() }
+        if (suffix != null) Hint(suffix)
     }
 }
 

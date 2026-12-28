@@ -88,9 +88,13 @@ fun App(inbox: Inbox = remember { Inbox() }) {
                     Tab.HOME -> when {
                         model.photos.isEmpty() -> HomeScreen(model, dark)
                         model.isCropping -> CropScreen(model)
+                        model.isComparing -> CompareScreen(model)
                         else -> ConverterScreen(model)
                     }
-                    Tab.HISTORY -> HistoryScreen(model)
+                    Tab.HISTORY -> when (val opened = model.openedEntry) {
+                        null -> HistoryScreen(model)
+                        else -> EntryScreen(model, opened)
+                    }
                 }
             }
         }
@@ -126,8 +130,12 @@ private fun BottomBar(model: ConverterViewModel) {
             NavigationBarItem(
                 selected = model.tab == tab,
                 onClick = {
-                    // A second tap on Home leaves the open image.
-                    if (tab == Tab.HOME && model.tab == Tab.HOME) model.goBack() else model.tab = tab
+                    // A second tap leaves the open image.
+                    when {
+                        tab != model.tab -> model.tab = tab
+                        tab == Tab.HOME -> model.goBack()
+                        tab == Tab.HISTORY -> model.closeEntry()
+                    }
                 },
                 icon = { Icon(painterResource(icon), stringResource(label), Modifier.size(28.dp)) },
             )

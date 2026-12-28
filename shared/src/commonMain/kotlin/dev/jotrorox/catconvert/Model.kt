@@ -1,7 +1,10 @@
 package dev.jotrorox.catconvert
 
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 
 enum class ImageFormat(
     val label: String,
@@ -58,6 +61,8 @@ class SourceImage(
 /** An opened photo. The image itself stays in the file [path], so many can be open at once. */
 data class Photo(
     val id: Int,
+    /** Its place among the photos opened together, starting with 1. */
+    val number: Int,
     val name: String,
     val path: String,
     val fileSize: Int,
@@ -66,20 +71,28 @@ data class Photo(
     val hasLocation: Boolean,
     val isAnimated: Boolean,
     val thumbnail: ImageBitmap,
-    /** The name to save it under, without the extension. */
-    val outputName: String,
+    /** The name the user gave it, without the extension. */
+    val customName: String? = null,
     val edit: Edit = Edit(),
 ) {
     /** The size after turning and cropping. */
     val editedSize: IntSize get() = edit.size(width, height)
+    val originalName: String get() = name.substringBeforeLast('.')
 }
 
-class ConvertedImage(
+/** One side of a comparison: the image file [bytes], shown with [edit] applied. */
+class Picture(
     val bytes: ByteArray,
+    val edit: Edit,
+    /** With the edit applied. */
+    val size: IntSize,
     val preview: ImageBitmap,
     /** Null for a single image. */
     val animation: Animation?,
-)
+) {
+    /** Decodes a part of it, shrunk like by [decodePreview]. Blocks, and throws when that fails. */
+    fun decode(part: IntRect, maxSize: Int): ImageBitmap = decodePreview(bytes, edit.part(part), maxSize)
+}
 
 /** A converted photo in the file [path], ready to be saved or shared as [name]. */
 class OutputFile(
@@ -88,9 +101,12 @@ class OutputFile(
     val sourceName: String,
     val path: String,
     val size: Int,
-    val format: ImageFormat,
-)
+    val settings: ConvertSettings,
+) {
+    val format: ImageFormat get() = settings.format
+}
 
+@Serializable
 data class ConvertSettings(
     val format: ImageFormat,
     /** 0 keeps the best quality, 100 gives the smallest file. */
@@ -103,7 +119,11 @@ data class ConvertSettings(
     /** Lets width and height change independently, which distorts the image. */
     val stretch: Boolean = false,
     val keepMetadata: Boolean = false,
-    /** Also keeps where the photo was taken. Only counts together with [keepMetadata]. */
+    /**
+     * Also keeps where the photo was taken. Only counts together with [keepMetadata]. Never stored, as it
+     * has to be asked for every time.
+     */
+    @Transient
     val keepLocation: Boolean = false,
     val metadata: Map<MetadataTag, String> = emptyMap(),
     val edit: Edit = Edit(),

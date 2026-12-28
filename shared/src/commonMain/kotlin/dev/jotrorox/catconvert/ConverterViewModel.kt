@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -25,7 +26,21 @@ enum class Message { OPEN_FAILED, SOME_OPEN_FAILED, CONVERT_FAILED, SOME_CONVERT
 data class Progress(val current: Int, val total: Int)
 
 /** Converted files for the system to save, or to share when [target] is null. */
-class Export(val target: SaveTarget?, val files: List<OutputFile>, val folder: String)
+class Export(
+    val target: SaveTarget?,
+    val files: List<OutputFile>,
+    /** What to delete when the system is done, or null for files that stay in the history. */
+    val folder: String?,
+)
+
+/** An entry of the history on screen. */
+class OpenedEntry(
+    val entry: HistoryEntry,
+    /** Null when it wasn't kept, or still loads. */
+    val original: Picture? = null,
+    /** Null while it loads. */
+    val result: Picture? = null,
+)
 
 class ConverterViewModel(private val storage: Storage) : ViewModel() {
     var tab by mutableStateOf(Tab.HOME)
@@ -60,15 +75,11 @@ class ConverterViewModel(private val storage: Storage) : ViewModel() {
     var saveTarget by mutableStateOf(saved.saveTarget.takeIf { it in saveTargets } ?: saveTargets.first())
 
     /** [photo] with its edit applied, or null while it loads. */
-    var preview by mutableStateOf<ImageBitmap?>(null)
-        private set
-
-    /** All pictures of [photo], or null when it has only one or still loads. */
-    var animation by mutableStateOf<Animation?>(null)
+    var original by mutableStateOf<Picture?>(null)
         private set
 
     /** [photo] converted with the current settings, exactly as it will be saved. */
-    var result by mutableStateOf<ConvertedImage?>(null)
+    var result by mutableStateOf<Picture?>(null)
         private set
     var isConverting by mutableStateOf(false)
         private set
@@ -87,6 +98,15 @@ class ConverterViewModel(private val storage: Storage) : ViewModel() {
     var isCropping by mutableStateOf(false)
         private set
 
+    /** Whether the comparison of [original] and [result] fills the screen. */
+    var isComparing by mutableStateOf(false)
+
+    /** Set while an entry of the history is on screen instead of the list. */
+    var openedEntry by mutableStateOf<OpenedEntry?>(null)
+        private set
+    private var entryJob: Job? = null
+    private val thumbnails = mutableMapOf<Int, ImageBitmap>()
+
     /** [photo] without its edit, for the crop screen. */
     var cropImage by mutableStateOf<ImageBitmap?>(null)
         private set
@@ -104,7 +124,16 @@ class ConverterViewModel(private val storage: Storage) : ViewModel() {
     private var sharedFolder: String? = null
     private var nextPhotoId = 0
 
-    fun open(images: List<IncomingImage>) {
+    init {
+        // What is left when the app was stopped while it added to the history.
+        val known = history.mapNotNull { it.folder }
+        for (folder in listFolder(storage.historyFolder) - known.toSet()) deleteFolder("${storage.historyFolder}/$folder")
+    }
+
+    fun open(images: List<IncomingImage>) = open(images, again = null)
+
+    /** Opens the images. With [again], there is only one, which gets the edit, name and settings it had then. */
+    private fun open(images: List<IncomingImage>, again: HistoryEntry?) {
         if (images.isEmpty()) return
         close()
         tab = Tab.HOME
@@ -116,7 +145,7 @@ class ConverterViewModel(private val storage: Storage) : ViewModel() {
                 images.forEachIndexed { index, image ->
                     opening = Progress(index + 1, images.size)
                     // The name comes from another app, so it is not used as a path.
-                    attempt { readPhoto(image, "$folder/$index") }?.let { opened += it }
+                    attempt { readPhoto(image, index + 1, "$folder/$index") }?.let { opened += it }
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -130,6 +159,12 @@ class ConverterViewModel(private val storage: Storage) : ViewModel() {
             val first = opened.firstOrNull() ?: return@launch close()
             photos = opened
             selectedId = first.id
+            val old = again?.settings
+            if (old != null) {
+                changePhoto { copy(edit = old.edit, customName = again.name.substringBeforeLast('.')) }
+                settings = if (old.format in writableFormats) old else old.copy(format = ImageFormat.JPG)
+                return@launch load(newThumbnail = old.edit != Edit())
+            }
             settings = ConvertSettings(
                 format = saved.format.takeIf { it in writableFormats } ?: ImageFormat.JPG,
                 compression = saved.compression.coerceIn(0, 100),
@@ -143,13 +178,14 @@ class ConverterViewModel(private val storage: Storage) : ViewModel() {
         }
     }
 
-    private suspend fun readPhoto(image: IncomingImage, path: String): Photo {
+    private suspend fun readPhoto(image: IncomingImage, number: Int, path: String): Photo {
         val name = image.copyTo(path)
         return withContext(worker) {
             val bytes = readFile(path)
             val source = openImage(bytes)
             Photo(
                 id = nextPhotoId++,
+                number = number,
                 name = name,
                 path = path,
                 fileSize = bytes.size,
@@ -158,7 +194,6 @@ class ConverterViewModel(private val storage: Storage) : ViewModel() {
                 hasLocation = source.hasLocation,
                 isAnimated = source.isAnimated,
                 thumbnail = decodePreview(bytes, maxSize = THUMBNAIL_SIZE),
-                outputName = name.substringBeforeLast('.'),
             )
         }
     }
@@ -168,14 +203,14 @@ class ConverterViewModel(private val storage: Storage) : ViewModel() {
         for (job in listOf(openJob, loadJob, conversion)) job?.cancel()
         cancelCrop()
         cancelExport()
+        isComparing = false
         opening = null
         photos = emptyList()
         selectedId = -1
         settings = null
         scale = 100
         source = null
-        preview = null
-        animation = null
+        original = null
         result = null
         isConverting = false
         conversionFailed = false
@@ -187,7 +222,9 @@ class ConverterViewModel(private val storage: Storage) : ViewModel() {
 
     fun goBack() {
         when {
+            tab == Tab.HISTORY && openedEntry != null -> closeEntry()
             tab != Tab.HOME -> tab = Tab.HOME
+            isComparing -> isComparing = false
             isCropping -> cancelCrop()
             exporting != null -> cancelExport()
             else -> close()
@@ -203,7 +240,27 @@ class ConverterViewModel(private val storage: Storage) : ViewModel() {
         load()
     }
 
-    fun rename(name: String) = changePhoto { copy(outputName = name) }
+    /** Names [photo], or with null gives it back the name it would have without this. */
+    fun rename(name: String?) = changePhoto { copy(customName = name) }
+
+    /** Names all photos of a batch that have no name of their own. */
+    var namePattern by mutableStateOf(saved.namePattern)
+
+    /** The name to save a photo under, without the extension. */
+    fun nameOf(photo: Photo): String = photo.customName ?: when {
+        !isBatch || namePattern.isBlank() -> photo.originalName
+        else -> fillIn(namePattern) { part ->
+            when (part) {
+                NamePart.NAME -> photo.originalName
+                // Filled up with zeros, which keeps them in order everywhere.
+                NamePart.NUMBER -> photo.number.toString().padStart(photos.maxOf { it.number }.toString().length, '0')
+                NamePart.DATE -> formatNow("yyyy-MM-dd")
+                NamePart.WIDTH -> settings?.forBatch(photo)?.width.toString()
+                NamePart.HEIGHT -> settings?.forBatch(photo)?.height.toString()
+                NamePart.FORMAT -> settings?.format?.extension.orEmpty()
+            }
+        }
+    }
 
     private fun changePhoto(change: Photo.() -> Photo) {
         photos = photos.map { if (it.id == selectedId) it.change() else it }
@@ -269,12 +326,12 @@ class ConverterViewModel(private val storage: Storage) : ViewModel() {
 
     val canExport: Boolean
         get() = hasValidSize && !isConverting && exporting == null && export == null &&
-            photos.all { it.outputName.isNotBlank() } && (isBatch || result != null)
+            photos.all { nameOf(it).isNotBlank() } && (isBatch || result != null)
 
     fun startCrop() {
         val source = source ?: return
         isCropping = true
-        cropImage = preview.takeIf { photo?.edit == Edit() }
+        cropImage = original?.preview.takeIf { photo?.edit == Edit() }
         if (cropImage != null) return
         cropJob = viewModelScope.launch { cropImage = attempt { withContext(worker) { decodePreview(source.bytes) } } }
     }
@@ -315,8 +372,7 @@ class ConverterViewModel(private val storage: Storage) : ViewModel() {
         loadJob?.cancel()
         conversion?.cancel()
         source = null
-        preview = null
-        animation = null
+        original = null
         result = null
         conversionFailed = false
         isConverting = true
@@ -325,7 +381,7 @@ class ConverterViewModel(private val storage: Storage) : ViewModel() {
                 withContext(worker) {
                     val image = openImage(readFile(photo.path))
                     ensureActive()
-                    image to decodePreview(image.bytes, photo.edit)
+                    image to image.toPicture(photo.edit)
                 }
             }
             if (loaded == null) {
@@ -334,8 +390,7 @@ class ConverterViewModel(private val storage: Storage) : ViewModel() {
                 return@launch
             }
             source = loaded.first
-            preview = loaded.second
-            animation = if (photo.isAnimated) Animation(loaded.first.bytes, photo.edit) else null
+            original = loaded.second
             convert()
             if (newThumbnail) {
                 val thumbnail = attempt {
@@ -367,13 +422,23 @@ class ConverterViewModel(private val storage: Storage) : ViewModel() {
                     val bytes = encodeImage(source, settings) { ensureActive() }
                     ensureActive()
                     val isAnimated = source.isAnimated && settings.format.animated
-                    ConvertedImage(bytes, decodePreview(bytes), if (isAnimated) Animation(bytes) else null)
+                    Picture(
+                        bytes = bytes,
+                        edit = Edit(),
+                        size = IntSize(settings.width, settings.height),
+                        preview = decodePreview(bytes),
+                        animation = if (isAnimated) Animation(bytes) else null,
+                    )
                 }
             }
             conversionFailed = result == null
             isConverting = false
         }
     }
+
+    /** Decodes a part of a picture for a closer look, or returns null when that fails. */
+    suspend fun decode(picture: Picture, part: IntRect, maxSize: Int): ImageBitmap? =
+        attempt { withContext(worker) { picture.decode(part, maxSize) } }
 
     /** Converts all photos to files for [export]. Without a target they are shared. */
     fun startExport(target: SaveTarget?) {
@@ -387,10 +452,11 @@ class ConverterViewModel(private val storage: Storage) : ViewModel() {
                 scaling = settings.scaling,
                 keepMetadata = settings.keepMetadata,
                 saveTarget = this@ConverterViewModel.saveTarget,
+                namePattern = this@ConverterViewModel.namePattern,
             )
         }
         val jobs = photos.map { it to settings.forPhoto(it) }
-        val names = uniqueNames(photos.map { outputName(it.outputName, settings.format) })
+        val names = uniqueNames(photos.map { outputName(nameOf(it), settings.format) })
         exporting = Progress(1, jobs.size)
         exportJob = viewModelScope.launch {
             var folder: String? = null
@@ -424,7 +490,7 @@ class ConverterViewModel(private val storage: Storage) : ViewModel() {
             val bytes = converted?.bytes ?: encodeImage(openImage(readFile(photo.path)), settings) { ensureActive() }
             ensureActive()
             writeFile(path, bytes)
-            OutputFile(photo.id, name, photo.name, path, bytes.size, settings.format)
+            OutputFile(photo.id, name, photo.name, path, bytes.size, settings)
         }
     }
 
@@ -439,6 +505,7 @@ class ConverterViewModel(private val storage: Storage) : ViewModel() {
     fun onShared() {
         val export = export ?: return
         this.export = null
+        if (export.folder == null) return
         // Other apps may still read these files, so only the ones shared before can go.
         sharedFolder?.let(::deleteFolder)
         sharedFolder = export.folder
@@ -447,19 +514,12 @@ class ConverterViewModel(private val storage: Storage) : ViewModel() {
     fun onSaved(saveResult: SaveResult) {
         val export = export
         this.export = null
+        if (saveResult == SaveResult.SAVED && export != null) addToHistory(export.files)
         export?.folder?.let(::deleteFolder)
         if (saveResult == SaveResult.CANCELLED) return
         if (saveResult == SaveResult.FAILED || export == null) {
             message = Message.SAVE_FAILED
             return
-        }
-        val now = Clock.System.now().toEpochMilliseconds()
-        save {
-            val nextId = (history.maxOfOrNull { it.id } ?: -1) + 1
-            val entries = export.files.mapIndexed { index, file ->
-                HistoryEntry(nextId + index, file.name, file.sourceName, now, file.size)
-            }
-            copy(history = (entries + history).take(MAX_HISTORY))
         }
         val savedIds = export.files.map { it.photoId }
         val left = photos.filter { it.id !in savedIds }
@@ -467,16 +527,95 @@ class ConverterViewModel(private val storage: Storage) : ViewModel() {
             left.size == photos.size -> Unit // The photos were closed in the meantime.
             left.isEmpty() -> {
                 close()
+                closeEntry()
                 tab = Tab.HISTORY
             }
             else -> {
                 message = Message.SOME_CONVERT_FAILED
                 settings = settings?.forBatch(left.first())
-                photos = left
+                // A single photo has no pattern, but should be called as was planned.
+                photos = left.singleOrNull()?.let { listOf(it.copy(customName = nameOf(it))) } ?: left
                 selectedId = left.first().id
                 load()
             }
         }
+    }
+
+    private fun addToHistory(files: List<OutputFile>) = save {
+        val now = Clock.System.now().toEpochMilliseconds()
+        val nextId = (history.maxOfOrNull { it.id } ?: -1) + 1
+        val entries = files.mapIndexed { index, file ->
+            HistoryEntry(nextId + index, file.name, file.sourceName, now, file.size).withFiles(file)
+        }
+        copy(history = (entries + history).limited())
+    }
+
+    /** Moves the result and its original to the history. Without space for them, the entry goes without. */
+    private fun HistoryEntry.withFiles(file: OutputFile): HistoryEntry {
+        fun move(from: String, name: String): Boolean = try {
+            moveFile(from, "${storage.historyFolder}/$savedAt-$id/$name")
+            true
+        } catch (_: Exception) {
+            false
+        }
+        if (!move(file.path, name)) return this
+        // The photo is gone when it was closed in the meantime.
+        val original = photos.find { it.id == file.photoId }?.takeIf { move(it.path, ORIGINAL) }
+        return copy(folder = "$savedAt-$id", originalSize = original?.fileSize ?: 0, settings = file.settings)
+    }
+
+    private fun HistoryEntry.path(name: String): String = "${storage.historyFolder}/$folder/$name"
+
+    /** A small picture of the result, or null when it wasn't kept. */
+    suspend fun thumbnail(entry: HistoryEntry): ImageBitmap? {
+        if (entry.folder == null) return null
+        thumbnails[entry.id]?.let { return it }
+        return attempt {
+            withContext(worker) { decodePreview(readFile(entry.path(entry.name)), maxSize = THUMBNAIL_SIZE) }
+        }?.also { thumbnails[entry.id] = it }
+    }
+
+    /** Shows the result next to its original. */
+    fun openEntry(entry: HistoryEntry) {
+        val settings = entry.settings
+        if (entry.folder == null || settings == null) return
+        entryJob?.cancel()
+        openedEntry = OpenedEntry(entry)
+        entryJob = viewModelScope.launch {
+            suspend fun picture(name: String, edit: Edit) = attempt {
+                withContext(worker) { openImage(readFile(entry.path(name))).toPicture(edit) }
+            }
+            val result = picture(entry.name, Edit())
+            if (result == null) {
+                message = Message.OPEN_FAILED
+                openedEntry = null
+                return@launch
+            }
+            openedEntry = OpenedEntry(entry, if (entry.hasOriginal) picture(ORIGINAL, settings.edit) else null, result)
+        }
+    }
+
+    fun closeEntry() {
+        entryJob?.cancel()
+        openedEntry = null
+    }
+
+    fun shareEntry(entry: HistoryEntry) {
+        val settings = entry.settings
+        if (entry.folder == null || settings == null || export != null || exporting != null) return
+        val file = OutputFile(-1, entry.name, entry.sourceName, entry.path(entry.name), entry.size, settings)
+        export = Export(target = null, listOf(file), folder = null)
+    }
+
+    /** Opens the original again, with the settings used before. */
+    fun convertAgain(entry: HistoryEntry) {
+        if (!entry.hasOriginal) return
+        closeEntry()
+        val original = IncomingImage { path ->
+            withContext(worker) { writeFile(path, readFile(entry.path(ORIGINAL))) }
+            entry.sourceName
+        }
+        open(listOf(original), again = entry)
     }
 
     fun setDarkMode(dark: Boolean?) = save { copy(darkMode = dark) }
@@ -487,10 +626,22 @@ class ConverterViewModel(private val storage: Storage) : ViewModel() {
 
     private fun save(change: SavedState.() -> SavedState) {
         // On an iPad, another window may have saved something since.
-        saved = storage.load().change()
+        val old = storage.load()
+        saved = old.change()
         storage.save(saved)
+        val gone = old.history.mapNotNull { it.folder } - saved.history.mapNotNull { it.folder }.toSet()
+        for (folder in gone) deleteFolder("${storage.historyFolder}/$folder")
+        thumbnails.keys.retainAll(saved.history.map { it.id }.toSet())
     }
 }
+
+private fun SourceImage.toPicture(edit: Edit) = Picture(
+    bytes = bytes,
+    edit = edit,
+    size = edit.size(width, height),
+    preview = decodePreview(bytes, edit),
+    animation = if (isAnimated) Animation(bytes, edit) else null,
+)
 
 /** Runs [block] and returns null when it fails, also when a huge photo doesn't fit into memory. */
 private suspend fun <T : Any> attempt(block: suspend () -> T): T? = try {

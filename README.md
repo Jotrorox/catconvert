@@ -13,6 +13,12 @@ leaves out the location unless you ask for it. The desktop app, which also
 converts video and audio, lives on
 [`main`](https://github.com/Jotrorox/catconvert/tree/main).
 
+Tap the preview to compare original and result in full screen, at up to 400 %.
+Batches are named by a pattern such as `{name}-{number}`, put together by tapping
+its parts. The history keeps copies of results and originals inside the app, up to
+500 MB, so they can be opened, shared and converted again; removing an entry
+deletes its copies.
+
 It writes the same formats on every device, except for HEIC on some Android
 devices. Where the system has no encoder for one of the others, or only on some
 devices, the app brings its own:

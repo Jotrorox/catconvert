@@ -84,6 +84,7 @@ internal class AppleStorage(
             "/CatConvert",
 ) : Storage {
     private val stateFile get() = "$stateFolder/state.json"
+    override val historyFolder: String get() = "$stateFolder/history"
 
     override fun readState(): String? =
         if (files.fileExistsAtPath(stateFile)) readFile(stateFile).decodeToString() else null
@@ -110,9 +111,17 @@ actual fun writeFile(path: String, bytes: ByteArray) {
     if (!bytes.toNSData().writeToFile(path, atomically = true)) throw FileException("Can't write $path")
 }
 
+actual fun moveFile(from: String, to: String) {
+    createFolder(to.substringBeforeLast('/'))
+    if (!files.moveItemAtPath(from, toPath = to, error = null)) throw FileException("Can't move $from to $to")
+}
+
 actual fun deleteFolder(path: String) {
     files.removeItemAtPath(path, error = null)
 }
+
+actual fun listFolder(path: String): List<String> =
+    files.contentsOfDirectoryAtPath(path, error = null).orEmpty().map { it as String }
 
 /**
  * Takes over the photos the share extension (iosApp/ShareExtension) left in the App Group. Each share is

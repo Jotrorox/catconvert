@@ -7,7 +7,7 @@
     <string name="nav_history">History</string>
     <string name="pick_image">Choose images</string>
     <string name="tip_title">Tip</string>
-    <string name="tip_text">Drag the handle in the preview to compare the original with the result.</string>
+    <string name="tip_text">Tap the preview to zoom in and see what the compression does to your photo.</string>
     <string name="close">Close</string>
     <string name="original">Original</string>
     <string name="result">Result</string>
@@ -73,7 +73,7 @@
     <string name="location_kept">Anyone who gets the file can see where it was taken.</string>
     <string name="scale">Scale</string>
     <string name="size_result">Result</string>
-    <string name="batch_hint">File type, resolution and metadata apply to all images. Name and crop are set for each one.</string>
+    <string name="batch_hint">File type, resolution, metadata and name pattern apply to all images. The crop is set for each one.</string>
     <string name="invalid_scale">Enter a scale that leaves every image below 64 megapixels.</string>
     <string name="save">Save</string>
     <string name="save_all">Save %1$d images</string>
@@ -90,4 +90,15 @@
     <string name="no_metadata">%1$s files have no room for metadata.</string>
     <string name="play">Play</string>
     <string name="pause">Pause</string>
+    <string name="zoom">Zoom in</string>
+    <string name="zoom_fit">Fit</string>
+    <string name="open">Open</string>
+    <string name="convert_again">Convert again</string>
+    <string name="history_hint">CatConvert keeps copies of these images and their originals so you can use them again. They take up %1$s and are deleted along with their entry.</string>
+    <string name="name_pattern">Pattern</string>
+    <string name="this_image">This image</string>
+    <string name="use_pattern">Use the pattern</string>
+    <string name="part_name">Original name</string>
+    <string name="part_number">Number</string>
+    <string name="part_date">Date</string>
 </resources>

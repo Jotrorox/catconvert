@@ -7,7 +7,7 @@
     <string name="nav_history">Verlauf</string>
     <string name="pick_image">Bilder auswählen</string>
     <string name="tip_title">Tipp</string>
-    <string name="tip_text">Zieh am Regler in der Vorschau, um Original und Ergebnis zu vergleichen.</string>
+    <string name="tip_text">Tipp auf die Vorschau, um hineinzuzoomen und zu sehen, was die Kompression mit deinem Foto macht.</string>
     <string name="close">Schließen</string>
     <string name="original">Original</string>
     <string name="result">Ergebnis</string>
@@ -73,7 +73,7 @@
     <string name="location_kept">Wer die Datei bekommt, kann sehen, wo sie aufgenommen wurde.</string>
     <string name="scale">Größe</string>
     <string name="size_result">Ergebnis</string>
-    <string name="batch_hint">Dateityp, Auflösung und Metadaten gelten für alle Bilder. Name und Zuschnitt gelten je Bild.</string>
+    <string name="batch_hint">Dateityp, Auflösung, Metadaten und Namensmuster gelten für alle Bilder. Der Zuschnitt gilt je Bild.</string>
     <string name="invalid_scale">Gib eine Größe ein, bei der jedes Bild unter 64 Megapixel bleibt.</string>
     <string name="save">Speichern</string>
     <string name="save_all">%1$d Bilder speichern</string>
@@ -90,4 +90,15 @@
     <string name="no_metadata">%1$s-Dateien haben keinen Platz für Metadaten.</string>
     <string name="play">Abspielen</string>
     <string name="pause">Pausieren</string>
+    <string name="zoom">Vergrößern</string>
+    <string name="zoom_fit">Einpassen</string>
+    <string name="open">Öffnen</string>
+    <string name="convert_again">Neu konvertieren</string>
+    <string name="history_hint">CatConvert behält Kopien dieser Bilder und ihrer Originale, damit du sie wieder verwenden kannst. Sie belegen %1$s und werden mit ihrem Eintrag gelöscht.</string>
+    <string name="name_pattern">Muster</string>
+    <string name="this_image">Dieses Bild</string>
+    <string name="use_pattern">Muster verwenden</string>
+    <string name="part_name">Originalname</string>
+    <string name="part_number">Nummer</string>
+    <string name="part_date">Datum</string>
 </resources>

@@ -16,6 +16,8 @@ data class SavedState(
     val scaling: Scaling = Scaling.BICUBIC,
     val keepMetadata: Boolean = false,
     val saveTarget: SaveTarget = SaveTarget.LIBRARY,
+    /** Names the photos of a batch. */
+    val namePattern: String = DEFAULT_NAME_PATTERN,
     /** Newest first. */
     val history: List<HistoryEntry> = emptyList(),
 )
@@ -28,9 +30,36 @@ data class HistoryEntry(
     /** Milliseconds since 1970. */
     val savedAt: Long,
     val size: Int,
-)
+    /**
+     * The folder in [Storage.historyFolder] with the result, called [name], and maybe the [ORIGINAL]. Null when
+     * they were deleted to save space, and for entries of versions that didn't keep them.
+     */
+    val folder: String? = null,
+    /** The size of the original, or 0 when it wasn't kept. */
+    val originalSize: Int = 0,
+    /** How it was converted. Always there together with [folder]. */
+    val settings: ConvertSettings? = null,
+) {
+    val hasOriginal: Boolean get() = folder != null && originalSize > 0
 
-internal const val MAX_HISTORY = 100
+    /** How much space its files take. */
+    val keptSize: Long get() = if (folder == null) 0 else size.toLong() + originalSize
+}
+
+/** Results always have an extension, so none of them can be called this. */
+internal const val ORIGINAL = "original"
+
+private const val MAX_HISTORY = 100
+private const val MAX_KEPT_SIZE = 500_000_000L
+
+/** Leaves out the oldest entries, and the files of more of them, when they take too much space. */
+internal fun List<HistoryEntry>.limited(maxSize: Long = MAX_KEPT_SIZE): List<HistoryEntry> {
+    var total = 0L
+    return take(MAX_HISTORY).map { entry ->
+        total += entry.keptSize
+        if (total > maxSize) entry.copy(folder = null) else entry
+    }
+}
 
 private val json = Json {
     ignoreUnknownKeys = true

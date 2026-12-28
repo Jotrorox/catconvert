@@ -95,9 +95,106 @@ class ConverterViewModelTest {
         // As after a restart.
         val restarted = ConverterViewModel(storage)
         assertEquals(listOf("a.png", "a (2).png"), restarted.history.map { it.name })
+        assertEquals(listOf(0, 1), restarted.history.map { it.id })
         restarted.openAll(image("b.png", 10, 10))
         val settings = restarted.settings!!
         assertTrue(settings.format == ImageFormat.PNG && settings.keepMetadata && !settings.keepLocation)
+    }
+
+    @Test
+    fun namesABatchWithAPattern() = runTest {
+        val model = ConverterViewModel(storage)
+        model.openAll(image("a.png", 100, 50), image("b.png", 60, 80))
+        assertEquals(listOf("a", "b"), model.photos.map(model::nameOf))
+        model.namePattern = "x-{number}-{name}-{width}"
+        model.changeScale(50)
+        assertEquals(listOf("x-1-a-50", "x-2-b-30"), model.photos.map(model::nameOf))
+        model.rename("mine")
+        assertEquals(listOf("mine", "x-2-b-30"), model.photos.map(model::nameOf))
+        model.rename("")
+        waitUntil { !model.isConverting }
+        assertTrue(!model.canExport)
+        model.rename(null)
+        assertTrue(model.canExport)
+
+        model.startExport(SaveTarget.LIBRARY)
+        waitUntil { model.export != null }
+        model.onSaved(SaveResult.SAVED)
+        assertEquals(listOf("x-1-a-50.jpg", "x-2-b-30.jpg"), model.history.map { it.name })
+
+        // It is only for batches, and remembered for the next one.
+        val restarted = ConverterViewModel(storage)
+        restarted.openAll(image("c.png", 10, 10))
+        assertEquals("c", restarted.nameOf(restarted.photo!!))
+        assertEquals("x-{number}-{name}-{width}", restarted.namePattern)
+    }
+
+    @Test
+    fun opensSharesAndConvertsPastResults() = runTest {
+        val model = ConverterViewModel(storage)
+        model.openAll(image("a.png", 100, 50))
+        model.applyEdit(Edit(turns = 1, crop = IntRect(0, 0, 40, 60)))
+        model.changeScale(50)
+        model.rename("small")
+        waitUntil { !model.isConverting }
+        model.startExport(SaveTarget.LIBRARY)
+        waitUntil { model.export != null }
+        model.onSaved(SaveResult.SAVED)
+
+        // As after a restart, which must not delete the files.
+        val restarted = ConverterViewModel(storage)
+        val entry = restarted.history.single()
+        assertTrue(entry.hasOriginal)
+        assertTrue(restarted.thumbnail(entry) != null)
+        restarted.openEntry(entry)
+        waitUntil { restarted.openedEntry?.original != null }
+        val opened = restarted.openedEntry!!
+        assertEquals(IntSize(40, 60) to IntSize(20, 30), opened.original!!.size to opened.result!!.size)
+        val part = restarted.decode(opened.original!!, IntRect(10, 20, 30, 60), 1000)!!
+        assertEquals(20 to 40, part.width to part.height)
+
+        // The history keeps its files after sharing them.
+        repeat(2) {
+            restarted.shareEntry(entry)
+            assertEquals("small.jpg", restarted.export!!.files.single().path.substringAfterLast('/'))
+            restarted.onShared()
+        }
+
+        restarted.convertAgain(entry)
+        waitUntil { restarted.opening == null && !restarted.isConverting }
+        assertNull(restarted.openedEntry)
+        val photo = restarted.photo!!
+        assertEquals("a.png" to "small", photo.name to restarted.nameOf(photo))
+        assertEquals(Edit(turns = 1, crop = IntRect(0, 0, 40, 60)), photo.edit)
+        assertEquals(IntSize(20, 30), restarted.result!!.size)
+        restarted.close()
+
+        val folder = "${storage.historyFolder}/${entry.folder}"
+        assertEquals(setOf("small.jpg", ORIGINAL), listFolder(folder).toSet())
+        restarted.removeFromHistory(entry)
+        assertTrue(listFolder(folder).isEmpty() && restarted.history.isEmpty())
+    }
+
+    @Test
+    fun missingHistoryFilesAreNoProblem() = runTest {
+        val left = "${storage.historyFolder}/left over"
+        val file = storage.newFolder() + "/file"
+        writeFile(file, ByteArray(5))
+        moveFile(file, "$left/file")
+        assertEquals(listOf("file"), listFolder(left))
+        val model = ConverterViewModel(storage)
+        assertTrue(listFolder(storage.historyFolder).isEmpty())
+
+        model.openAll(image("a.png", 10, 10))
+        model.startExport(SaveTarget.LIBRARY)
+        waitUntil { model.export != null }
+        model.onSaved(SaveResult.SAVED)
+        deleteFolder(storage.historyFolder)
+        model.openEntry(model.history.single())
+        waitUntil { model.message != null }
+        assertEquals(Message.OPEN_FAILED, model.message)
+        assertNull(model.openedEntry)
+        assertNull(model.thumbnail(model.history.single()))
     }
 
     @Test

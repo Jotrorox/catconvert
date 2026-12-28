@@ -3,8 +3,10 @@ package dev.jotrorox.catconvert
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -26,6 +28,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -33,8 +36,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.contentDescription
@@ -48,37 +54,38 @@ import dev.jotrorox.catconvert.resources.compare
 import dev.jotrorox.catconvert.resources.converting
 import dev.jotrorox.catconvert.resources.ic_pause
 import dev.jotrorox.catconvert.resources.ic_play
+import dev.jotrorox.catconvert.resources.ic_zoom
 import dev.jotrorox.catconvert.resources.original
 import dev.jotrorox.catconvert.resources.pause
 import dev.jotrorox.catconvert.resources.play
 import dev.jotrorox.catconvert.resources.result
+import dev.jotrorox.catconvert.resources.zoom
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 
-/** The original on the left and the result on the right of a line that can be dragged. Animations play together. */
+/**
+ * The original on the left and the result on the right of a line that can be dragged. Animations play together.
+ * A tap calls [onZoom] for a closer look.
+ */
 @Composable
 fun ComparePreview(
-    original: ImageBitmap,
-    animation: Animation?,
+    original: Picture?,
+    /** Shown until the [original] is there. */
+    placeholder: ImageBitmap,
     fileSize: Int,
-    result: ConvertedImage?,
+    result: Picture?,
     isConverting: Boolean,
+    onZoom: () -> Unit,
 ) {
     var split by rememberSaveable { mutableFloatStateOf(0.5f) }
     var isPlaying by rememberSaveable { mutableStateOf(true) }
-    val animations = remember(animation, result?.animation) {
-        if (animation == null) emptyList() else listOfNotNull(animation, result?.animation)
-    }
-    val played = playedImages(animations, isPlaying)
-    val shownOriginal = played?.first() ?: original
-    val shownResult = when {
-        result == null -> shownOriginal
-        result.animation == null -> result.preview
-        else -> played?.getOrNull(1) ?: result.preview
-    }
+    val shown = shownImages(original, result, isPlaying)
+    val shownOriginal = shown.first ?: placeholder
+    val shownResult = shown.second ?: shownOriginal
     var width by remember { mutableIntStateOf(1) }
     val handleColor = MaterialTheme.colorScheme.primary
     val description = stringResource(Res.string.compare)
+    val currentOnZoom by rememberUpdatedState(onZoom)
 
     Column {
         Box(
@@ -90,6 +97,7 @@ fun ComparePreview(
                     state = rememberDraggableState { split = (split + it / width).coerceIn(0f, 1f) },
                     orientation = Orientation.Horizontal,
                 )
+                .pointerInput(Unit) { detectTapGestures { currentOnZoom() } }
                 .semantics {
                     contentDescription = description
                     progressBarRangeInfo = ProgressBarRangeInfo(split, 0f..1f)
@@ -100,43 +108,65 @@ fun ComparePreview(
                 }
                 .drawWithContent {
                     drawContent()
-                    // The line ends in a handle that hangs below the picture.
-                    val radius = 12.dp.toPx()
-                    val x = (size.width * split).coerceIn(radius, size.width - radius)
-                    drawLine(handleColor, Offset(x, 0f), Offset(x, size.height - radius), 4.dp.toPx())
-                    drawCircle(handleColor, radius, Offset(x, size.height - radius))
+                    drawHandle(handleColor, split)
                 },
         ) {
             Box(
                 Modifier
                     .fillMaxSize()
-                    .padding(bottom = 12.dp)
+                    .padding(bottom = HANDLE_RADIUS)
                     .clip(RoundedCornerShape(20.dp))
                     .background(MaterialTheme.colorScheme.surfaceContainer),
             ) {
                 Half(shownOriginal) { 0f to split }
                 Half(shownResult) { split to 1f }
             }
-            if (animation != null) PlayButton(isPlaying, Modifier.align(Alignment.TopEnd)) { isPlaying = !isPlaying }
-        }
-        Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            SizeLabel(stringResource(Res.string.original), formatFileSize(fileSize), TextAlign.Start)
-            Box(Modifier.size(24.dp)) {
-                if (isConverting) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+            Row(Modifier.align(Alignment.TopEnd).padding(8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (original?.animation != null) PlayButton(isPlaying) { isPlaying = !isPlaying }
+                FilledTonalIconButton(onZoom, enabled = original != null) {
+                    Icon(painterResource(Res.drawable.ic_zoom), stringResource(Res.string.zoom), Modifier.size(20.dp))
+                }
             }
-            val size = when {
-                isConverting -> stringResource(Res.string.converting)
-                result != null -> formatFileSize(result.bytes.size)
-                else -> "–"
-            }
-            SizeLabel(stringResource(Res.string.result), size, TextAlign.End)
         }
+        FileSizes(fileSize, result, isConverting, Modifier.padding(top = 4.dp))
+    }
+}
+
+/** What to show of both pictures now. Animations play together, and stand still when only one of them moves. */
+@Composable
+internal fun shownImages(original: Picture?, result: Picture?, isPlaying: Boolean): Pair<ImageBitmap?, ImageBitmap?> {
+    // Without the original, for example in the history, the result plays alone.
+    val animations = remember(original?.animation, result?.animation, original == null) {
+        if (original != null && original.animation == null) emptyList() else listOfNotNull(original?.animation, result?.animation)
+    }
+    val played = playedImages(animations, isPlaying)
+    fun shown(picture: Picture?): ImageBitmap? {
+        val index = picture?.animation?.let(animations::indexOf) ?: -1
+        return played?.getOrNull(index) ?: picture?.preview
+    }
+    return shown(original) to shown(result)
+}
+
+/** How large both files are. */
+@Composable
+internal fun FileSizes(original: Int?, result: Picture?, isConverting: Boolean, modifier: Modifier = Modifier) {
+    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        SizeLabel(stringResource(Res.string.original), original?.let(::formatFileSize) ?: "–", TextAlign.Start)
+        Box(Modifier.size(24.dp)) {
+            if (isConverting) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+        }
+        val size = when {
+            isConverting -> stringResource(Res.string.converting)
+            result != null -> formatFileSize(result.bytes.size)
+            else -> "–"
+        }
+        SizeLabel(stringResource(Res.string.result), size, TextAlign.End)
     }
 }
 
 @Composable
-private fun PlayButton(isPlaying: Boolean, modifier: Modifier, onClick: () -> Unit) {
-    FilledTonalIconButton(onClick, modifier.padding(8.dp)) {
+internal fun PlayButton(isPlaying: Boolean, onClick: () -> Unit) {
+    FilledTonalIconButton(onClick) {
         val (icon, label) = when {
             isPlaying -> Res.drawable.ic_pause to Res.string.pause
             else -> Res.drawable.ic_play to Res.string.play
@@ -144,6 +174,16 @@ private fun PlayButton(isPlaying: Boolean, modifier: Modifier, onClick: () -> Un
         Icon(painterResource(icon), stringResource(label), Modifier.size(20.dp))
     }
 }
+
+/** The line between the two pictures. It ends in a handle that hangs below them. */
+internal fun DrawScope.drawHandle(color: Color, split: Float) {
+    val radius = HANDLE_RADIUS.toPx()
+    val x = (size.width * split).coerceIn(radius, size.width - radius)
+    drawLine(color, Offset(x, 0f), Offset(x, size.height - radius), 4.dp.toPx())
+    drawCircle(color, radius, Offset(x, size.height - radius))
+}
+
+internal val HANDLE_RADIUS = 12.dp
 
 /** Draws only the part of the image between the two fractions of its width. */
 @Composable

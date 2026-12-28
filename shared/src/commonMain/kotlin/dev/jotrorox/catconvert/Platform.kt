@@ -50,18 +50,27 @@ interface Storage {
 
     /** Makes an empty folder for temporary files. Whatever is left in it is gone when the app starts again. */
     fun newFolder(): String
+
+    /** Where the files of the history are, one folder for each entry. It may not exist yet. */
+    val historyFolder: String
 }
 
 @Composable
 expect fun rememberStorage(): Storage
 
-// These two throw when the file can't be read or written.
+// These three throw when the file can't be read or written.
 
 expect fun readFile(path: String): ByteArray
 
 expect fun writeFile(path: String, bytes: ByteArray)
 
+/** Also makes the folder that [to] is in. */
+expect fun moveFile(from: String, to: String)
+
 expect fun deleteFolder(path: String)
+
+/** The names of what is in a folder, or nothing when it doesn't exist. */
+expect fun listFolder(path: String): List<String>
 
 /** Opens the system photo picker, which allows more than one photo. */
 @Composable

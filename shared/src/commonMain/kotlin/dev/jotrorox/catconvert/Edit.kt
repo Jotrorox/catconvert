@@ -3,6 +3,7 @@ package dev.jotrorox.catconvert
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.roundToIntRect
@@ -11,12 +12,19 @@ import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlinx.serialization.KSerializer
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.IntArraySerializer
+import kotlinx.serialization.encoding.Decoder
+import kotlinx.serialization.encoding.Encoder
 
 /** How a photo is turned, then mirrored and then cropped. */
+@Serializable
 data class Edit(
     /** Clockwise quarter turns, 0 to 3. */
     val turns: Int = 0,
     /** In pixels of the turned and mirrored image. Null keeps all of it. */
+    @Serializable(IntRectSerializer::class)
     val crop: IntRect? = null,
     /** Whether left and right are swapped after turning. */
     val mirrored: Boolean = false,
@@ -26,6 +34,9 @@ data class Edit(
         if (turns % 2 == 0) IntSize(width, height) else IntSize(height, width)
 
     fun size(width: Int, height: Int): IntSize = crop?.size ?: turnedSize(width, height)
+
+    /** This edit, but keeping only [area] of its result. */
+    fun part(area: IntRect): Edit = copy(crop = area.translate(crop?.topLeft ?: IntOffset.Zero))
 
     /** The part of the image that is kept, in pixels of the image before turning and mirroring it. */
     fun sourceRect(width: Int, height: Int): IntRect {
@@ -56,6 +67,19 @@ data class Edit(
                 bottom = ceil(crop.bottom * y).toInt().coerceIn(top + 1, turnedTo.height),
             ),
         )
+    }
+}
+
+private object IntRectSerializer : KSerializer<IntRect> {
+    private val numbers = IntArraySerializer()
+    override val descriptor = numbers.descriptor
+
+    override fun serialize(encoder: Encoder, value: IntRect) =
+        numbers.serialize(encoder, intArrayOf(value.left, value.top, value.right, value.bottom))
+
+    override fun deserialize(decoder: Decoder): IntRect {
+        val (left, top, right, bottom) = numbers.deserialize(decoder)
+        return IntRect(left, top, right, bottom)
     }
 }
 

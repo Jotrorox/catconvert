@@ -61,6 +61,7 @@ private var hasEmptiedTemporaryFiles = false
 private class AndroidStorage(context: Context) : Storage {
     private val stateFile = AtomicFile(File(context.filesDir, "state.json"))
     private val temporaryFiles = File(context.cacheDir, TEMPORARY_FOLDER)
+    override val historyFolder: String = File(context.filesDir, HISTORY_FOLDER).path
 
     init {
         if (!hasEmptiedTemporaryFiles) temporaryFiles.deleteRecursively()
@@ -91,8 +92,9 @@ private class AndroidStorage(context: Context) : Storage {
     }
 }
 
-/** Keep in sync with androidApp/src/main/res/xml/shared_files.xml. */
+// Keep these in sync with androidApp/src/main/res/xml/shared_files.xml.
 private const val TEMPORARY_FOLDER = "photos"
+private const val HISTORY_FOLDER = "history"
 
 @Composable
 actual fun rememberStorage(): Storage {
@@ -104,9 +106,17 @@ actual fun readFile(path: String): ByteArray = File(path).readBytes()
 
 actual fun writeFile(path: String, bytes: ByteArray) = File(path).writeBytes(bytes)
 
+actual fun moveFile(from: String, to: String) {
+    val target = File(to)
+    target.parentFile?.mkdirs()
+    if (!File(from).renameTo(target)) throw IOException("Can't move $from to $to")
+}
+
 actual fun deleteFolder(path: String) {
     File(path).deleteRecursively()
 }
+
+actual fun listFolder(path: String): List<String> = File(path).list().orEmpty().toList()
 
 private class UriImage(private val context: Context, private val uri: Uri) : IncomingImage {
     override suspend fun copyTo(path: String): String = withContext(Dispatchers.IO) {
