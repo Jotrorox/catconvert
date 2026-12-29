@@ -84,8 +84,8 @@ one over once it is open again.
 - Xcode, for iOS. To run on a real device, set `DEVELOPMENT_TEAM` in
   `iosApp/Configuration/Config.xcconfig`. The app and its share extension
   exchange photos through an App Group, which Xcode registers for the team.
-  Identifiers belong to one team, so change `APP_BUNDLE_IDENTIFIER` in the same
-  file when you use another one.
+  Identifiers belong to one team, so change `APP_BUNDLE_IDENTIFIER` and
+  `APP_GROUP` in the same file when you use another one.
 
 ## Run
 
