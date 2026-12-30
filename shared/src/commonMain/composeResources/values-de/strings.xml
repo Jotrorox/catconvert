@@ -6,7 +6,6 @@
     <string name="nav_home">Start</string>
     <string name="nav_history">Verlauf</string>
     <string name="pick_image">Fotos oder Videos auswählen</string>
-    <string name="tip_title">Tipp</string>
     <string name="tip_text">Tipp auf die Vorschau, um hineinzuzoomen und zu sehen, was die Kompression mit deinem Foto oder Video macht.</string>
     <string name="close">Schließen</string>
     <string name="original">Original</string>
@@ -43,8 +42,11 @@
     <string name="tag_date_time">Datum und Uhrzeit</string>
     <string name="tag_custom">Eigener Text</string>
     <string name="filename">Dateiname</string>
+    <string name="save_to">Speichern in</string>
     <string name="save_library">Fotos</string>
-    <string name="save_custom">Ordner wählen</string>
+    <string name="save_library_hint">Landet direkt in deiner Fotosammlung.</string>
+    <string name="save_custom">Dateien</string>
+    <string name="save_custom_hint">Den Ordner wählst du beim Speichern aus.</string>
     <string name="history">Verlauf</string>
     <string name="more_options">Weitere Optionen für %1$s</string>
     <string name="delete">Aus der Liste entfernen</string>
@@ -91,7 +93,7 @@
     <string name="play">Abspielen</string>
     <string name="pause">Pausieren</string>
     <string name="zoom">Vergrößern</string>
-    <string name="zoom_fit">Einpassen</string>
+    <string name="zoom_fit">Ganzes Bild</string>
     <string name="open">Öffnen</string>
     <string name="convert_again">Neu konvertieren</string>
     <string name="history_hint">CatConvert behält Kopien dieser Dateien und ihrer Originale, damit du sie wieder verwenden kannst, außer sie sind größer als 100 MB. Sie belegen %1$s und werden mit ihrem Eintrag gelöscht.</string>

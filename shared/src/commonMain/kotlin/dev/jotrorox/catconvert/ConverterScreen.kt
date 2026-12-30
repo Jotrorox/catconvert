@@ -100,7 +100,10 @@ import dev.jotrorox.catconvert.resources.resolution
 import dev.jotrorox.catconvert.resources.save
 import dev.jotrorox.catconvert.resources.save_all
 import dev.jotrorox.catconvert.resources.save_custom
+import dev.jotrorox.catconvert.resources.save_custom_hint
 import dev.jotrorox.catconvert.resources.save_library
+import dev.jotrorox.catconvert.resources.save_library_hint
+import dev.jotrorox.catconvert.resources.save_to
 import dev.jotrorox.catconvert.resources.scale
 import dev.jotrorox.catconvert.resources.scale_presets
 import dev.jotrorox.catconvert.resources.scaling_method
@@ -172,6 +175,7 @@ fun ConverterScreen(model: ConverterViewModel) {
         if (model.isBatch) ScalePanel(model, settings) else ResolutionPanel(settings, model)
         MetadataPanel(settings, model, model::update)
         FilePanel(model, photo, settings.extension)
+        if (saveTargets.size > 1) SaveTargetPanel(model.saveTarget, onSelect = { model.saveTarget = it })
 
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             ActionButton(
@@ -565,21 +569,6 @@ private fun FilePanel(
     photo: Photo,
     extension: String,
 ) = Panel(stringResource(Res.string.filename)) {
-    if (saveTargets.size > 1) {
-        SegmentedChoice(
-            options = saveTargets,
-            selected = model.saveTarget,
-            label = { target ->
-                stringResource(
-                    when (target) {
-                        SaveTarget.LIBRARY -> Res.string.save_library
-                        SaveTarget.CUSTOM -> Res.string.save_custom
-                    },
-                )
-            },
-            onSelect = { model.saveTarget = it },
-        )
-    }
     val name = model.nameOf(photo)
     if (model.isBatch) PatternField(model.namePattern, extension, onChange = { model.namePattern = it })
     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -597,6 +586,34 @@ private fun FilePanel(
             IconAction(Res.drawable.ic_close, label, onClick = { model.rename(null) })
         }
     }
+}
+
+/** Where the save button puts the files. The hint says what happens then, as nothing opens until it is tapped. */
+@Composable
+private fun SaveTargetPanel(selected: SaveTarget, onSelect: (SaveTarget) -> Unit) = Panel(stringResource(Res.string.save_to)) {
+    SegmentedChoice(
+        options = saveTargets,
+        selected = selected,
+        label = { target ->
+            stringResource(
+                when (target) {
+                    SaveTarget.LIBRARY -> Res.string.save_library
+                    SaveTarget.CUSTOM -> Res.string.save_custom
+                },
+            )
+        },
+        onSelect = onSelect,
+    )
+    Text(
+        text = stringResource(
+            when (selected) {
+                SaveTarget.LIBRARY -> Res.string.save_library_hint
+                SaveTarget.CUSTOM -> Res.string.save_custom_hint
+            },
+        ),
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        style = MaterialTheme.typography.bodyMedium,
+    )
 }
 
 /** One name for all photos of a batch. The parts that differ are put in with a tap and stand out in the text. */

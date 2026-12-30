@@ -37,7 +37,6 @@ import dev.jotrorox.catconvert.resources.opening
 import dev.jotrorox.catconvert.resources.pick_image
 import dev.jotrorox.catconvert.resources.tagline
 import dev.jotrorox.catconvert.resources.tip_text
-import dev.jotrorox.catconvert.resources.tip_title
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 
@@ -95,10 +94,7 @@ fun HomeScreen(model: ConverterViewModel, dark: Boolean) = Page {
     Panel {
         Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(painterResource(Res.drawable.ic_info), null, Modifier.size(36.dp))
-            Column {
-                Text(stringResource(Res.string.tip_title), style = MaterialTheme.typography.titleSmall)
-                Text(stringResource(Res.string.tip_text), style = MaterialTheme.typography.bodyMedium)
-            }
+            Text(stringResource(Res.string.tip_text), style = MaterialTheme.typography.bodyMedium)
         }
     }
 }
