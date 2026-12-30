@@ -73,7 +73,7 @@ jbyteArray to_java(JNIEnv *env, const uint8_t *data, size_t size) {
 
 }  // namespace
 
-extern "C" JNIEXPORT jbyteArray JNICALL Java_dev_jotrorox_catconvert_codecs_Codecs_encode(
+extern "C" JNIEXPORT jbyteArray JNICALL Java_com_jotrorox_catconvert_codecs_Codecs_encode(
     JNIEnv *env, jclass, jint format, jobject bitmap, jint quality, jboolean lossless, jint effort,
     jbyteArray exif) {
   LockedBitmap pixels(env, bitmap);
@@ -101,7 +101,7 @@ extern "C" JNIEXPORT jbyteArray JNICALL Java_dev_jotrorox_catconvert_codecs_Code
   return result;
 }
 
-extern "C" JNIEXPORT jobject JNICALL Java_dev_jotrorox_catconvert_codecs_Codecs_readInfo(
+extern "C" JNIEXPORT jobject JNICALL Java_com_jotrorox_catconvert_codecs_Codecs_readInfo(
     JNIEnv *env, jclass, jbyteArray file) {
   const ByteArray bytes(env, file);
   cat_info info;
@@ -112,7 +112,7 @@ extern "C" JNIEXPORT jobject JNICALL Java_dev_jotrorox_catconvert_codecs_Codecs_
   jbyteArray exif = info.exif ? to_java(env, info.exif, info.exif_size) : nullptr;
   jobject result = nullptr;
   if (!env->ExceptionCheck()) {
-    if (jclass type = env->FindClass("dev/jotrorox/catconvert/codecs/Codecs$Info")) {
+    if (jclass type = env->FindClass("com/jotrorox/catconvert/codecs/Codecs$Info")) {
       if (jmethodID constructor = env->GetMethodID(type, "<init>", "(IIZZ[B)V")) {
         result = env->NewObject(type, constructor, info.width, info.height, jboolean(info.opaque),
                                 jboolean(info.srgb), exif);
@@ -123,7 +123,7 @@ extern "C" JNIEXPORT jobject JNICALL Java_dev_jotrorox_catconvert_codecs_Codecs_
   return result;
 }
 
-extern "C" JNIEXPORT void JNICALL Java_dev_jotrorox_catconvert_codecs_Codecs_decode(
+extern "C" JNIEXPORT void JNICALL Java_com_jotrorox_catconvert_codecs_Codecs_decode(
     JNIEnv *env, jclass, jbyteArray file, jint shrink, jobject bitmap) {
   const ByteArray bytes(env, file);
   LockedBitmap pixels(env, bitmap);
@@ -135,7 +135,7 @@ extern "C" JNIEXPORT void JNICALL Java_dev_jotrorox_catconvert_codecs_Codecs_dec
 
 // ---- Animations. The Kotlin classes keep the reader or writer as a number. ----
 
-extern "C" JNIEXPORT jlong JNICALL Java_dev_jotrorox_catconvert_codecs_AnimationDecoder_open(
+extern "C" JNIEXPORT jlong JNICALL Java_com_jotrorox_catconvert_codecs_AnimationDecoder_open(
     JNIEnv *env, jobject, jbyteArray file, jintArray info) {
   const ByteArray bytes(env, file);
   cat_reader *reader = nullptr;
@@ -149,7 +149,7 @@ extern "C" JNIEXPORT jlong JNICALL Java_dev_jotrorox_catconvert_codecs_Animation
   return reinterpret_cast<jlong>(reader);
 }
 
-extern "C" JNIEXPORT jint JNICALL Java_dev_jotrorox_catconvert_codecs_AnimationDecoder_read(
+extern "C" JNIEXPORT jint JNICALL Java_com_jotrorox_catconvert_codecs_AnimationDecoder_read(
     JNIEnv *env, jobject, jlong reader, jint shrink, jobject bitmap) {
   LockedBitmap pixels(env, bitmap);
   if (!pixels.get()) {
@@ -163,12 +163,12 @@ extern "C" JNIEXPORT jint JNICALL Java_dev_jotrorox_catconvert_codecs_AnimationD
   return duration;
 }
 
-extern "C" JNIEXPORT void JNICALL Java_dev_jotrorox_catconvert_codecs_AnimationDecoder_close(
+extern "C" JNIEXPORT void JNICALL Java_com_jotrorox_catconvert_codecs_AnimationDecoder_close(
     JNIEnv *, jobject, jlong reader) {
   cat_close_reader(reinterpret_cast<cat_reader *>(reader));
 }
 
-extern "C" JNIEXPORT jlong JNICALL Java_dev_jotrorox_catconvert_codecs_AnimationEncoder_open(
+extern "C" JNIEXPORT jlong JNICALL Java_com_jotrorox_catconvert_codecs_AnimationEncoder_open(
     JNIEnv *env, jobject, jint format, jint width, jint height, jint plays, jint quality, jboolean lossless,
     jint effort, jbyteArray exif) {
   const ByteArray metadata(env, exif);
@@ -186,7 +186,7 @@ extern "C" JNIEXPORT jlong JNICALL Java_dev_jotrorox_catconvert_codecs_Animation
   return reinterpret_cast<jlong>(writer);
 }
 
-extern "C" JNIEXPORT void JNICALL Java_dev_jotrorox_catconvert_codecs_AnimationEncoder_write(
+extern "C" JNIEXPORT void JNICALL Java_com_jotrorox_catconvert_codecs_AnimationEncoder_write(
     JNIEnv *env, jobject, jlong writer, jobject bitmap, jint duration) {
   LockedBitmap pixels(env, bitmap);
   if (!pixels.get()) return fail(env, "Can't read the bitmap");
@@ -195,7 +195,7 @@ extern "C" JNIEXPORT void JNICALL Java_dev_jotrorox_catconvert_codecs_AnimationE
   if (error) fail(env, error);
 }
 
-extern "C" JNIEXPORT jbyteArray JNICALL Java_dev_jotrorox_catconvert_codecs_AnimationEncoder_finish(
+extern "C" JNIEXPORT jbyteArray JNICALL Java_com_jotrorox_catconvert_codecs_AnimationEncoder_finish(
     JNIEnv *env, jobject, jlong writer) {
   uint8_t *file = nullptr;
   size_t size = 0;
@@ -208,7 +208,7 @@ extern "C" JNIEXPORT jbyteArray JNICALL Java_dev_jotrorox_catconvert_codecs_Anim
   return result;
 }
 
-extern "C" JNIEXPORT void JNICALL Java_dev_jotrorox_catconvert_codecs_AnimationEncoder_close(
+extern "C" JNIEXPORT void JNICALL Java_com_jotrorox_catconvert_codecs_AnimationEncoder_close(
     JNIEnv *, jobject, jlong writer) {
   cat_close_writer(reinterpret_cast<cat_writer *>(writer));
 }

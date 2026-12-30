@@ -11,7 +11,7 @@ plugins {
 
 kotlin {
     android {
-        namespace = "dev.jotrorox.catconvert.shared"
+        namespace = "com.jotrorox.catconvert.shared"
         compileSdk {
             version = release(libs.versions.android.compileSdk.get().toInt()) {
                 minorApiLevel = libs.versions.android.compileSdkMinor.get().toInt()
@@ -103,7 +103,7 @@ iosTest.configure {
 }
 
 compose.resources {
-    packageOfResClass = "dev.jotrorox.catconvert.resources"
+    packageOfResClass = "com.jotrorox.catconvert.resources"
 }
 
 dependencies {

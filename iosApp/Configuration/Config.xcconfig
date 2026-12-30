@@ -4,8 +4,8 @@ DEVELOPMENT_TEAM =
 PRODUCT_NAME = CatConvert
 APP_BUNDLE_IDENTIFIER = com.jotrorox.catconvert
 PRODUCT_BUNDLE_IDENTIFIER = $(APP_BUNDLE_IDENTIFIER)
-// How the share extension hands photos to the app and opens it. The group is registered under this older name.
-APP_GROUP = group.dev.jotrorox.catconvert
+// How the share extension hands photos to the app and opens it.
+APP_GROUP = group.$(APP_BUNDLE_IDENTIFIER)
 APP_URL_SCHEME = $(APP_BUNDLE_IDENTIFIER)
 MARKETING_VERSION = 0.1.0
 CURRENT_PROJECT_VERSION = 1

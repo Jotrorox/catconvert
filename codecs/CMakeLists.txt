@@ -111,10 +111,15 @@ library(aom LIBS aom ARGS ${AOM_ARGS})
 
 library(brotli LIBS brotlienc brotlidec brotlicommon ARGS -DBROTLI_DISABLE_TESTS=ON -DBROTLI_BUILD_TOOLS=OFF)
 library(highway LIBS hwy ARGS -DHWY_ENABLE_CONTRIB=OFF -DHWY_ENABLE_EXAMPLES=OFF -DHWY_ENABLE_TESTS=OFF)
+if(ANDROID AND ANDROID_ABI STREQUAL "x86_64")
+  # libjxl calls pkg_check_modules even with tcmalloc disabled. Load the CMake
+  # module but keep it from searching the host for Android libraries.
+  set(JXL_ARGS -DCMAKE_DISABLE_FIND_PACKAGE_PkgConfig=OFF -DPKG_CONFIG_EXECUTABLE:FILEPATH=)
+endif()
 library(jxl LIBS jxl jxl_cms jxl_threads DEPENDS brotli highway
   PATCH ${CMAKE_COMMAND} -E chdir <SOURCE_DIR>/third_party
     ${CMAKE_COMMAND} -DARCHIVE=${skcms_archive} -DTO=skcms -P ${CMAKE_CURRENT_SOURCE_DIR}/extract.cmake
-  ARGS
+  ARGS ${JXL_ARGS}
     -DJPEGXL_FORCE_SYSTEM_BROTLI=ON
     -DJPEGXL_FORCE_SYSTEM_HWY=ON
     -DJPEGXL_ENABLE_SKCMS=ON

@@ -14,7 +14,7 @@ val nativeCompiler = gradle.sharedServices.registerIfAbsent("nativeCompiler", Na
 tasks.matching { it.name.startsWith("buildCMake") }.configureEach { usesService(nativeCompiler) }
 
 android {
-    namespace = "dev.jotrorox.catconvert.codecs"
+    namespace = "com.jotrorox.catconvert.codecs"
     compileSdk {
         version = release(libs.versions.android.compileSdk.get().toInt()) {
             minorApiLevel = libs.versions.android.compileSdkMinor.get().toInt()

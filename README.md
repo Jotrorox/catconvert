@@ -103,9 +103,10 @@ one over once it is open again.
   accepted. Install `nasm` too, or AVIF is slow on Intel emulators.
 - Xcode, for iOS. To run on a real device, set `DEVELOPMENT_TEAM` in
   `iosApp/Configuration/Config.xcconfig`. The app and its share extension
-  exchange photos through an App Group, which Xcode registers for the team.
-  Identifiers belong to one team, so change `APP_BUNDLE_IDENTIFIER` and
-  `APP_GROUP` in the same file when you use another one.
+  exchange photos through an App Group named `group.` followed by the app's
+  bundle identifier. If you use another team, change `APP_BUNDLE_IDENTIFIER`
+  in the same file. In Xcode's Signing & Capabilities tab, register the group
+  for `iosApp` and add it to `ShareExtension` if the profiles don't include it.
 
 ## Run
 
