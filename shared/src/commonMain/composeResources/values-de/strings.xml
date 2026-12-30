@@ -22,6 +22,14 @@
     <string name="quality">Qualität</string>
     <string name="lossy">Verlustbehaftet</string>
     <string name="lossless">Verlustfrei</string>
+    <string name="effort">Aufwand</string>
+    <string name="effort_fast">Schnell</string>
+    <string name="effort_normal">Normal</string>
+    <string name="effort_thorough">Gründlich</string>
+    <string name="effort_maximum">Maximal</string>
+    <string name="effort_hint">Mehr Aufwand dauert länger. Dafür wird die Datei meist kleiner oder das Bild genauer.</string>
+    <string name="effort_fixed">Fest</string>
+    <string name="effort_fixed_hint">Bei %1$s lässt sich der Aufwand hier nicht einstellen.</string>
     <string name="resolution">Auflösung</string>
     <string name="width">Breite</string>
     <string name="height">Höhe</string>

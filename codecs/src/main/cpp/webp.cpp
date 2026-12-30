@@ -23,8 +23,13 @@ WebPConfig config_for(int width, int height, WebPPreset preset, const cat_option
   }
   WebPConfig config;
   if (!WebPConfigPreset(&config, preset, float(options.quality))) throw Error("WebP version mismatch");
-  // Higher levels take many seconds and save little.
-  if (options.lossless && !WebPConfigLosslessPreset(&config, 2)) throw Error("Invalid WebP settings");
+  constexpr int kMethods[] = {2, 4, 5, 6};
+  config.method = kMethods[options.effort];
+  // The highest level, 9, takes very long and saves little.
+  constexpr int kLosslessLevels[] = {0, 2, 5, 8};
+  if (options.lossless && !WebPConfigLosslessPreset(&config, kLosslessLevels[options.effort])) {
+    throw Error("Invalid WebP settings");
+  }
   config.thread_level = 1;
   return config;
 }

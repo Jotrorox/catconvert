@@ -393,9 +393,11 @@ fun ValueSlider(
     range: ClosedFloatingPointRange<Float>,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    /** How many places it snaps to between the ends. 0 lets it move freely. */
+    steps: Int = 0,
 ) {
     val colors = MaterialTheme.colorScheme
-    val state = remember(range) { SliderState(value, trackRange = range) }
+    val state = remember(range, steps) { SliderState(value, steps, trackRange = range) }
     state.value = value
     val source = remember { MutableInteractionSource() }
     Slider(

@@ -31,10 +31,18 @@ object Codecs {
     /**
      * Encodes an sRGB bitmap with the configuration ARGB_8888.
      *
+     * @param effort one of the numbers of cat_effort in codecs.h
      * @param exif a TIFF structure to add to the file
      */
     @JvmStatic
-    external fun encode(format: Int, bitmap: Bitmap, quality: Int, lossless: Boolean, exif: ByteArray?): ByteArray
+    external fun encode(
+        format: Int,
+        bitmap: Bitmap,
+        quality: Int,
+        lossless: Boolean,
+        effort: Int,
+        exif: ByteArray?,
+    ): ByteArray
 
     /** Reads an AVIF or JPEG XL file. */
     @JvmStatic

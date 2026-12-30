@@ -13,6 +13,9 @@ expect val losslessFormats: Set<ImageFormat>
 /** The library or system part that writes [format]. */
 expect fun encoderName(format: ImageFormat): String
 
+/** Whether the encoder for [format] has an [Effort] to choose. */
+expect fun hasEffort(format: ImageFormat, lossless: Boolean, animated: Boolean): Boolean
+
 /** A local time. The pattern letters are the ones Java and Apple share. */
 expect fun formatTime(pattern: String, epochMillis: Long): String
 

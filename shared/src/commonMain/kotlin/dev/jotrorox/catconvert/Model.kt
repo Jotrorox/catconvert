@@ -34,6 +34,9 @@ enum class Scaling(val label: String) {
     NEAREST("nearest"),
 }
 
+/** How long an encoder looks for a smaller file or a more exact picture. Keep the order in sync with cat_effort in codecs.h. */
+enum class Effort { FAST, NORMAL, THOROUGH, MAXIMUM }
+
 /** Metadata the user can add by hand. Each entry is written to one Exif field. */
 enum class MetadataTag { FILENAME, CONVERT_TIME, LENS, DATE_TIME, CUSTOM }
 
@@ -118,6 +121,8 @@ data class ConvertSettings(
     /** 0 keeps the best quality, 100 gives the smallest file. */
     val compression: Int = 25,
     val lossless: Boolean = false,
+    /** Only counts where [hasEffort] says so. */
+    val effort: Effort = Effort.NORMAL,
     /** Target size in pixels. 0 stands for an empty field. */
     val width: Int,
     val height: Int,

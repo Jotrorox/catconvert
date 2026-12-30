@@ -13,6 +13,7 @@ data class SavedState(
     val format: ImageFormat = ImageFormat.JPG,
     val compression: Int = 25,
     val lossless: Boolean = false,
+    val effort: Effort = Effort.NORMAL,
     val scaling: Scaling = Scaling.BICUBIC,
     val keepMetadata: Boolean = false,
     val videoOutput: VideoOutput = VideoOutput.VIDEO,

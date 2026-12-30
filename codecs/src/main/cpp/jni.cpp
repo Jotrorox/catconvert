@@ -74,7 +74,8 @@ jbyteArray to_java(JNIEnv *env, const uint8_t *data, size_t size) {
 }  // namespace
 
 extern "C" JNIEXPORT jbyteArray JNICALL Java_dev_jotrorox_catconvert_codecs_Codecs_encode(
-    JNIEnv *env, jclass, jint format, jobject bitmap, jint quality, jboolean lossless, jbyteArray exif) {
+    JNIEnv *env, jclass, jint format, jobject bitmap, jint quality, jboolean lossless, jint effort,
+    jbyteArray exif) {
   LockedBitmap pixels(env, bitmap);
   const ByteArray metadata(env, exif);
   if (!pixels.get()) {
@@ -84,6 +85,7 @@ extern "C" JNIEXPORT jbyteArray JNICALL Java_dev_jotrorox_catconvert_codecs_Code
   cat_options options = {};
   options.quality = quality;
   options.lossless = lossless;
+  options.effort = static_cast<cat_effort>(effort);
   options.exif = metadata.data();
   options.exif_size = metadata.size();
   uint8_t *file = nullptr;
@@ -168,11 +170,12 @@ extern "C" JNIEXPORT void JNICALL Java_dev_jotrorox_catconvert_codecs_AnimationD
 
 extern "C" JNIEXPORT jlong JNICALL Java_dev_jotrorox_catconvert_codecs_AnimationEncoder_open(
     JNIEnv *env, jobject, jint format, jint width, jint height, jint plays, jint quality, jboolean lossless,
-    jbyteArray exif) {
+    jint effort, jbyteArray exif) {
   const ByteArray metadata(env, exif);
   cat_options options = {};
   options.quality = quality;
   options.lossless = lossless;
+  options.effort = static_cast<cat_effort>(effort);
   options.exif = metadata.data();
   options.exif_size = metadata.size();
   const cat_animation animation = {width, height, 0, plays};

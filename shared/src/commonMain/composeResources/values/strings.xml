@@ -22,6 +22,14 @@
     <string name="quality">Quality</string>
     <string name="lossy">Lossy</string>
     <string name="lossless">Lossless</string>
+    <string name="effort">Effort</string>
+    <string name="effort_fast">Fast</string>
+    <string name="effort_normal">Normal</string>
+    <string name="effort_thorough">Thorough</string>
+    <string name="effort_maximum">Maximum</string>
+    <string name="effort_hint">More effort takes longer. The file usually gets smaller, or the picture closer to the original.</string>
+    <string name="effort_fixed">Fixed</string>
+    <string name="effort_fixed_hint">%1$s has no effort to set here.</string>
     <string name="resolution">Resolution</string>
     <string name="width">Width</string>
     <string name="height">Height</string>

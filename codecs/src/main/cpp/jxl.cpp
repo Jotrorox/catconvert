@@ -81,14 +81,17 @@ class Encoder {
     }
 
     settings_ = JxlEncoderFrameSettingsCreate(encoder_.get(), nullptr);
+    // 9 needs far more time and memory than a phone has for a large photo.
+    constexpr int kLossyEfforts[] = {3, 5, 7, 8};
+    constexpr int kLosslessEfforts[] = {2, 4, 7, 8};
+    const int effort = (options.lossless ? kLosslessEfforts : kLossyEfforts)[options.effort];
+    check(JxlEncoderFrameSettingsSetOption(settings_, JXL_ENC_FRAME_SETTING_EFFORT, effort));
     if (options.lossless) {
       check(JxlEncoderSetFrameLossless(settings_, JXL_TRUE));
-      check(JxlEncoderFrameSettingsSetOption(settings_, JXL_ENC_FRAME_SETTING_EFFORT, 4));
     } else {
       // 0 would be lossless.
       const float distance = std::max(0.05f, JxlEncoderDistanceFromQuality(float(options.quality)));
       check(JxlEncoderSetFrameDistance(settings_, distance));
-      check(JxlEncoderFrameSettingsSetOption(settings_, JXL_ENC_FRAME_SETTING_EFFORT, 5));
     }
   }
 

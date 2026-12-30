@@ -50,6 +50,7 @@ class AnimationDecoder(file: ByteArray) : Closeable {
 /**
  * Writes an animation with one of the formats in [Codecs].
  *
+ * @param effort one of the numbers of cat_effort in codecs.h
  * @param exif a TIFF structure to add to the file
  */
 class AnimationEncoder(
@@ -59,13 +60,14 @@ class AnimationEncoder(
     plays: Int,
     quality: Int,
     lossless: Boolean,
+    effort: Int,
     exif: ByteArray?,
 ) : Closeable {
     private var writer: Long
 
     init {
         Codecs.load()
-        writer = open(format, width, height, plays, quality, lossless, exif)
+        writer = open(format, width, height, plays, quality, lossless, effort, exif)
     }
 
     /** Adds an sRGB bitmap with the configuration ARGB_8888 and the size of the animation. */
@@ -92,6 +94,7 @@ class AnimationEncoder(
         plays: Int,
         quality: Int,
         lossless: Boolean,
+        effort: Int,
         exif: ByteArray?,
     ): Long
     private external fun write(writer: Long, bitmap: Bitmap, duration: Int)

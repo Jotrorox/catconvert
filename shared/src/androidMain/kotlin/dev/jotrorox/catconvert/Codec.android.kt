@@ -39,6 +39,13 @@ actual fun encoderName(format: ImageFormat): String = when (format) {
     ImageFormat.JXL -> "libjxl"
 }
 
+actual fun hasEffort(format: ImageFormat, lossless: Boolean, animated: Boolean): Boolean = when (format) {
+    ImageFormat.AVIF, ImageFormat.JXL -> true
+    // Android's own encoder, which writes single images, has none for lossy ones.
+    ImageFormat.WEBP -> animated || (lossless && format in losslessFormats)
+    else -> false
+}
+
 actual fun openImage(bytes: ByteArray): SourceImage {
     val size = readUprightSize(bytes)
     val isAnimated = openAnimation(bytes)?.use { true } ?: false
@@ -109,14 +116,16 @@ actual fun encodeImage(source: SourceImage, settings: ConvertSettings, checkCanc
     val lossless = settings.lossless && settings.format in losslessFormats
     val tags = metadata(source, settings)
     return when (settings.format) {
-        ImageFormat.GIF -> bitmap.encode(Codecs.GIF, settings.quality, lossless, emptyMap())
+        ImageFormat.GIF -> bitmap.encode(Codecs.GIF, settings, lossless, emptyMap())
         ImageFormat.JPG -> bitmap.compress(Bitmap.CompressFormat.JPEG, settings.quality).withTags(tags)
         ImageFormat.PNG -> bitmap.compress(Bitmap.CompressFormat.PNG, settings.quality).withTags(tags)
-        // For lossless WEBP the number is the effort. More takes many seconds and saves little.
-        ImageFormat.WEBP -> bitmap.compress(webpFormat(lossless), if (lossless) 30 else settings.quality).withTags(tags)
-        ImageFormat.AVIF -> bitmap.encode(Codecs.AVIF, settings.quality, lossless, tags)
+        ImageFormat.WEBP -> {
+            val quality = if (lossless) settings.effort.webpQuality else settings.quality
+            bitmap.compress(webpFormat(lossless), quality).withTags(tags)
+        }
+        ImageFormat.AVIF -> bitmap.encode(Codecs.AVIF, settings, lossless, tags)
         ImageFormat.HEIC -> bitmap.encodeHeic(settings.quality, tags, checkCancelled)
-        ImageFormat.JXL -> bitmap.encode(Codecs.JXL, settings.quality, lossless, tags)
+        ImageFormat.JXL -> bitmap.encode(Codecs.JXL, settings, lossless, tags)
     }
 }
 
@@ -147,6 +156,7 @@ internal fun newAnimationEncoder(settings: ConvertSettings, plays: Int, exif: By
     plays = plays,
     quality = settings.quality,
     lossless = settings.lossless && settings.format in losslessFormats,
+    effort = settings.effort.ordinal,
     exif = exif,
 )
 
@@ -167,6 +177,15 @@ internal fun Bitmap.compress(format: Bitmap.CompressFormat, quality: Int): ByteA
     return output.toByteArray()
 }
 
+/** For lossless WEBP, Android takes the effort in place of the quality. */
+private val Effort.webpQuality: Int
+    get() = when (this) {
+        Effort.FAST -> 0
+        Effort.NORMAL -> 30
+        Effort.THOROUGH -> 70
+        Effort.MAXIMUM -> 100
+    }
+
 private fun webpFormat(lossless: Boolean): Bitmap.CompressFormat = when {
     Build.VERSION.SDK_INT < Build.VERSION_CODES.R -> @Suppress("DEPRECATION") Bitmap.CompressFormat.WEBP
     lossless -> Bitmap.CompressFormat.WEBP_LOSSLESS
@@ -174,8 +193,8 @@ private fun webpFormat(lossless: Boolean): Bitmap.CompressFormat = when {
 }
 
 /** Encodes the bitmap with one of the built-in [Codecs]. */
-private fun Bitmap.encode(format: Int, quality: Int, lossless: Boolean, tags: Map<String, String>): ByteArray =
-    Codecs.encode(format, toSrgb(), quality, lossless, exifData(tags))
+private fun Bitmap.encode(format: Int, settings: ConvertSettings, lossless: Boolean, tags: Map<String, String>): ByteArray =
+    Codecs.encode(format, toSrgb(), settings.quality, lossless, settings.effort.ordinal, exifData(tags))
 
 private fun Bitmap.encodeHeic(quality: Int, tags: Map<String, String>, checkCancelled: () -> Unit): ByteArray {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) throw IOException("This version of Android can't write HEIC")

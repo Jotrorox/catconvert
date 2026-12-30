@@ -29,6 +29,14 @@ typedef enum {
   CAT_BGRA = 1,
 } cat_order;
 
+/* How long to look for a smaller file or, in JPEG XL, a more exact picture. Keep in sync with Effort in Model.kt. */
+typedef enum {
+  CAT_FAST = 0,
+  CAT_NORMAL = 1,
+  CAT_THOROUGH = 2,
+  CAT_MAXIMUM = 3,
+} cat_effort;
+
 /* An image with four bytes per pixel and premultiplied alpha. */
 typedef struct {
   uint8_t *pixels;
@@ -45,6 +53,8 @@ typedef struct {
   int quality;
   /* Not possible in GIF. */
   bool lossless;
+  /* Makes no difference in GIF. */
+  cat_effort effort;
   /* What to put in the file, or null: a TIFF structure, and an XML document. GIF has room for neither. */
   const uint8_t *exif;
   size_t exif_size;

@@ -61,14 +61,14 @@ Encoder make_encoder(heif_context *context, const cat_options &options) {
   Encoder encoder(raw);
   check(heif_encoder_set_parameter_integer(raw, "threads", std::min(thread_count(), 16)));
   check(heif_encoder_set_parameter_boolean(raw, "auto-tiles", true));
+  constexpr int kSpeeds[] = {9, 8, 6, 4};
+  check(heif_encoder_set_parameter_integer(raw, "speed", kSpeeds[options.effort]));
   if (options.lossless) {
     check(heif_encoder_set_lossless(raw, true));
     check(heif_encoder_set_parameter_string(raw, "chroma", "444"));
-    check(heif_encoder_set_parameter_integer(raw, "speed", 8));
   } else {
     // 100 would switch to the lossless mode, but with rounded colours.
     check(heif_encoder_set_lossy_quality(raw, std::min(options.quality, 99)));
-    check(heif_encoder_set_parameter_integer(raw, "speed", 8));
   }
   return encoder;
 }

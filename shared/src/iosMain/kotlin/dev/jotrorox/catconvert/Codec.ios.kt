@@ -9,8 +9,12 @@ import cnames.structs.cat_reader
 import cnames.structs.cat_writer
 import dev.jotrorox.catconvert.codecs.CAT_AVIF
 import dev.jotrorox.catconvert.codecs.CAT_BGRA
+import dev.jotrorox.catconvert.codecs.CAT_FAST
 import dev.jotrorox.catconvert.codecs.CAT_GIF
 import dev.jotrorox.catconvert.codecs.CAT_JXL
+import dev.jotrorox.catconvert.codecs.CAT_MAXIMUM
+import dev.jotrorox.catconvert.codecs.CAT_NORMAL
+import dev.jotrorox.catconvert.codecs.CAT_THOROUGH
 import dev.jotrorox.catconvert.codecs.CAT_WEBP
 import dev.jotrorox.catconvert.codecs.cat_animation
 import dev.jotrorox.catconvert.codecs.cat_bitmap
@@ -153,6 +157,9 @@ actual fun encoderName(format: ImageFormat): String = when (format) {
     ImageFormat.AVIF -> "libaom"
     ImageFormat.JXL -> "libjxl"
 }
+
+actual fun hasEffort(format: ImageFormat, lossless: Boolean, animated: Boolean): Boolean =
+    format == ImageFormat.WEBP || format == ImageFormat.AVIF || format == ImageFormat.JXL
 
 /** The built-in codec that writes this format, or null when Image I/O does. */
 private val ImageFormat.codec: cat_format?
@@ -466,33 +473,34 @@ private fun CGContextRef.encode(settings: ConvertSettings, metadata: Map<String,
         val quality = kCGImageDestinationLossyCompressionQuality.string to settings.quality / 100.0
         encode(settings.format, metadata + quality)
     } else {
-        encode(codec, settings.quality, settings.lossless, metadata, opaque)
+        encode(codec, settings, metadata, opaque)
     }
 }
 
 /** Encodes with a codec from codecs.h. */
 private fun CGContextRef.encode(
     codec: cat_format,
-    quality: Int,
-    lossless: Boolean,
+    settings: ConvertSettings,
     metadata: Map<String, Any?>,
     opaque: Boolean,
 ): ByteArray = memScoped {
-    val options = codecOptions(quality, lossless, metadata)
+    val options = codecOptions(settings, metadata)
     receiveFile { file, size -> cat_encode(codec, bitmap(this@encode, opaque), options, file, size) }
 }
 
-private fun MemScope.codecOptions(
-    quality: Int,
-    lossless: Boolean,
-    metadata: Map<String, Any?>,
-): CPointer<cat_options> {
+private fun MemScope.codecOptions(settings: ConvertSettings, metadata: Map<String, Any?>): CPointer<cat_options> {
     val jpeg = if (metadata.isEmpty()) null else withContext(1, 1, opaque = true) { it.encode(ImageFormat.JPG, metadata) }
     val exif = jpeg?.jpegMetadata(EXIF_HEADER)
     val xmp = jpeg?.jpegMetadata(XMP_HEADER)
     val options = alloc<cat_options>()
-    options.quality = quality
-    options.lossless = lossless
+    options.quality = settings.quality
+    options.lossless = settings.lossless
+    options.effort = when (settings.effort) {
+        Effort.FAST -> CAT_FAST
+        Effort.NORMAL -> CAT_NORMAL
+        Effort.THOROUGH -> CAT_THOROUGH
+        Effort.MAXIMUM -> CAT_MAXIMUM
+    }
     options.exif = exif?.let { allocArrayOf(it).reinterpret() }
     options.exif_size = exif?.size.orZero()
     options.xmp = xmp?.let { allocArrayOf(it).reinterpret() }
@@ -587,7 +595,7 @@ internal class AnimationEncoder(settings: ConvertSettings, plays: Int, metadata:
             info.width = settings.width
             info.height = settings.height
             info.plays = plays
-            val options = codecOptions(settings.quality, settings.lossless, metadata)
+            val options = codecOptions(settings, metadata)
             val opened = alloc<CPointerVar<cat_writer>>()
             checkCodec(cat_open_writer(codec, info.ptr, options, opened.ptr))
             writer = opened.value!!

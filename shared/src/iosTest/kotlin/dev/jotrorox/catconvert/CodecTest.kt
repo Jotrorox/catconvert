@@ -110,6 +110,21 @@ class CodecTest {
         }
     }
 
+    @Test
+    fun effortChangesTheFileButNotLosslessPixels() {
+        for (format in ImageFormat.entries.filter { hasEffort(it, lossless = true, animated = false) }) {
+            for (lossless in listOf(false, true)) {
+                val files = Effort.entries.map {
+                    encodeImage(colorful, ConvertSettings(format, lossless = lossless, effort = it, width = 151, height = 77))
+                }
+                assertTrue(!files.last().contentEquals(files.first()), "$format, $lossless")
+                if (!lossless) continue // JPEG XL then uses some of the effort for a better picture, not a smaller file.
+                assertTrue(files.last().size < files.first().size, "$format: ${files.map { it.size }}")
+                for (file in files) assertContentEquals(colorful.pixels(), openImage(file).pixels(), "$format")
+            }
+        }
+    }
+
     /** What iOS 16 does with every JPEG XL file. */
     @Test
     fun readsJpegXlWithoutTheSystem() {

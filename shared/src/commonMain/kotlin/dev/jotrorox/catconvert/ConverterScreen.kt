@@ -32,10 +32,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextRange
@@ -61,6 +64,14 @@ import dev.jotrorox.catconvert.resources.codec_hevc
 import dev.jotrorox.catconvert.resources.compression
 import dev.jotrorox.catconvert.resources.converting
 import dev.jotrorox.catconvert.resources.crop
+import dev.jotrorox.catconvert.resources.effort
+import dev.jotrorox.catconvert.resources.effort_fast
+import dev.jotrorox.catconvert.resources.effort_fixed
+import dev.jotrorox.catconvert.resources.effort_fixed_hint
+import dev.jotrorox.catconvert.resources.effort_hint
+import dev.jotrorox.catconvert.resources.effort_maximum
+import dev.jotrorox.catconvert.resources.effort_normal
+import dev.jotrorox.catconvert.resources.effort_thorough
 import dev.jotrorox.catconvert.resources.encoder
 import dev.jotrorox.catconvert.resources.error_convert
 import dev.jotrorox.catconvert.resources.exporting
@@ -171,7 +182,7 @@ fun ConverterScreen(model: ConverterViewModel) {
             )
         }
         if (info != null && settings.video != null) VideoPanel(model, info, settings.video)
-        FormatPanel(settings, model.losesAnimation, model::update)
+        FormatPanel(settings, model.losesAnimation, model.hasEffort, model::update)
         if (model.isBatch) ScalePanel(model, settings) else ResolutionPanel(settings, model)
         MetadataPanel(settings, model, model::update)
         FilePanel(model, photo, settings.extension)
@@ -247,6 +258,7 @@ private fun PhotoStrip(photos: List<Photo>, selected: Photo, onSelect: (Photo) -
 private fun FormatPanel(
     settings: ConvertSettings,
     losesAnimation: Boolean,
+    hasEffort: Boolean,
     onChange: (ConvertSettings) -> Unit,
 ) = Panel {
     var formatsOpen by rememberSaveable { mutableStateOf(false) }
@@ -305,7 +317,52 @@ private fun FormatPanel(
         } else {
             InfoRow(quality, value)
         }
+        EffortSlider(settings, hasEffort, onChange)
     }
+}
+
+@Composable
+private fun EffortSlider(settings: ConvertSettings, enabled: Boolean, onChange: (ConvertSettings) -> Unit) = Column {
+    val label = stringResource(Res.string.effort)
+    val names = Effort.entries.map { effort ->
+        stringResource(
+            when (effort) {
+                Effort.FAST -> Res.string.effort_fast
+                Effort.NORMAL -> Res.string.effort_normal
+                Effort.THOROUGH -> Res.string.effort_thorough
+                Effort.MAXIMUM -> Res.string.effort_maximum
+            },
+        )
+    }
+    val value = names[settings.effort.ordinal]
+    val haptics = LocalHapticFeedback.current
+    InfoRow(label, if (enabled) value else stringResource(Res.string.effort_fixed))
+    ValueSlider(
+        value = settings.effort.ordinal.toFloat(),
+        onValueChange = {
+            val effort = Effort.entries[it.roundToInt()]
+            if (effort != settings.effort) {
+                haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                onChange(settings.copy(effort = effort))
+            }
+        },
+        range = 0f..Effort.entries.lastIndex.toFloat(),
+        modifier = Modifier.semantics {
+            contentDescription = label
+            stateDescription = value
+        },
+        enabled = enabled,
+        steps = Effort.entries.size - 2,
+    )
+    Text(
+        text = if (enabled) {
+            stringResource(Res.string.effort_hint)
+        } else {
+            stringResource(Res.string.effort_fixed_hint, if (settings.writesVideo) "MP4" else settings.format.label)
+        },
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        style = MaterialTheme.typography.bodySmall,
+    )
 }
 
 private val ConvertSettings.isLossless: Boolean

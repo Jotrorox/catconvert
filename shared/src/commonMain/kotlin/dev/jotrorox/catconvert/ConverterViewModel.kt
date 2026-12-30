@@ -218,6 +218,7 @@ class ConverterViewModel(private val storage: Storage, private val device: Devic
                 format = savedFormat,
                 compression = saved.compression.coerceIn(0, 100),
                 lossless = saved.lossless,
+                effort = saved.effort,
                 width = first.width,
                 height = first.height,
                 scaling = saved.scaling,
@@ -443,6 +444,14 @@ class ConverterViewModel(private val storage: Storage, private val device: Devic
     val losesAnimation: Boolean
         get() = settings?.format?.animated == false && photos.any { it.isAnimated }
 
+    /** Whether the encoder for the chosen format lets the user pick an [Effort]. */
+    val hasEffort: Boolean
+        get() {
+            val settings = settings ?: return false
+            val isAnimation = settings.video?.output == VideoOutput.ANIMATION || photo?.isAnimated == true
+            return !settings.writesVideo && hasEffort(settings.format, settings.lossless, isAnimation)
+        }
+
     /** Whether an animation made from a video would be too large to convert. */
     val isTooLarge: Boolean
         get() = settings?.video?.output == VideoOutput.ANIMATION && (result?.fileSize ?: 0) > MAX_ANIMATION_SIZE
@@ -646,6 +655,7 @@ class ConverterViewModel(private val storage: Storage, private val device: Devic
                 animationFrameRate = settings.video?.frameRate ?: animationFrameRate,
                 compression = settings.compression,
                 lossless = settings.lossless,
+                effort = settings.effort,
                 scaling = settings.scaling,
                 keepMetadata = settings.keepMetadata,
                 saveTarget = this@ConverterViewModel.saveTarget,

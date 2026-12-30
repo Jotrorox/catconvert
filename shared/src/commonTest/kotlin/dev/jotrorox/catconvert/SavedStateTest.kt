@@ -25,6 +25,7 @@ class SavedStateTest {
         val state = SavedState(
             darkMode = true,
             format = ImageFormat.PNG,
+            effort = Effort.THOROUGH,
             saveTarget = SaveTarget.CUSTOM,
             namePattern = "{date}-{number}",
             history = listOf(

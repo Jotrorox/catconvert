@@ -47,6 +47,10 @@ which the app points out. GIF has at most 256 colors per picture, picked by the
 app's own encoder; more compression uses fewer. It holds no metadata, and shows
 pictures for at least 20 ms, so faster animations lose some of theirs.
 
+WEBP, AVIF and JPEG XL have an effort setting under Advanced, in four steps. The
+levels each encoder uses for them are in `codecs/src/main/cpp`. Android's own WEBP
+encoder only has one for lossless images.
+
 HEIC uses H.265 (HEVC), which is covered by patents. CatConvert therefore ships no
 HEVC encoder or decoder and leaves both to the system. Keep it that way when
 updating libheif: `codecs/CMakeLists.txt` turns its HEVC libraries off.
