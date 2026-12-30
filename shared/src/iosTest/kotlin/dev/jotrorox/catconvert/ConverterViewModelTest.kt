@@ -117,6 +117,110 @@ class ConverterViewModelTest {
     }
 
     @Test
+    fun choosingALevelKeepsTheOpenPhotoAndSeparateSettings() = runTest {
+        storage.save(SavedState(format = ImageFormat.PNG, keepMetadata = true, saveTarget = SaveTarget.CUSTOM))
+        val model = ConverterViewModel(storage, device)
+        assertNull(model.level)
+        model.chooseLevel(Level.PROFESSIONAL)
+        model.openAll(image("cat.png", 300, 180))
+        model.changeScale(50)
+        model.rename("manual")
+        val manual = model.settings
+        model.chooseLevel(Level.BEGINNER)
+        waitUntil { model.isLoaded }
+        assertEquals("cat", model.nameOf(model.photo!!))
+        assertEquals(IntSize(300, 180), model.result!!.size)
+        assertTrue(!model.settings!!.keepMetadata)
+        model.chooseSize(250)
+        model.quickExport(share = true)
+        waitUntil { model.export != null }
+        val export = model.export!!
+        assertNull(export.target)
+        assertTrue(readFile(export.files.single().path).contentEquals(model.result!!.bytes))
+        model.onShared()
+        assertTrue(ConverterViewModel(storage, device).isBeginner)
+        model.chooseLevel(Level.PROFESSIONAL)
+        waitUntil { model.isLoaded }
+        assertEquals(manual, model.settings)
+        assertEquals("manual", model.nameOf(model.photo!!))
+        assertEquals(Level.PROFESSIONAL, storage.load().level)
+        assertEquals(ImageFormat.PNG, storage.load().format)
+        assertTrue(storage.load().keepMetadata)
+        model.close()
+    }
+
+    @Test
+    fun beginnerSavesEachPhotoWithItsOwnSettings() = runTest {
+        isSaved = true
+        val model = ConverterViewModel(storage, device)
+        model.chooseLevel(Level.BEGINNER)
+        model.openAll(image("a.png", 120, 80), image("b.jpg", 80, 120))
+        model.chooseSize(250)
+        model.applyEdit(Edit(turns = 1))
+        model.quickExport(share = false)
+        waitUntil { model.history.size == 2 }
+        assertEquals(listOf("a.webp", "b.jpg"), model.history.map { it.name })
+        for (entry in model.history) {
+            assertTrue(entry.size <= 250_000)
+            val actual = openImage(readFile("${storage.historyFolder}/${entry.folder}/${entry.name}"))
+            assertEquals(80 to 120, actual.width to actual.height)
+            assertEquals(80 to 120, entry.settings!!.run { width to height })
+        }
+    }
+
+    @Test
+    fun beginnerFormatFollowsEditsAndSizeForTheWholeSelection() = runTest {
+        val model = ConverterViewModel(storage, device)
+        model.chooseLevel(Level.BEGINNER)
+        model.openAll(image("cat.png", 180, 90), image("cat.jpg", 160, 80))
+        assertEquals(ImageFormat.WEBP, model.settings!!.format)
+        model.chooseFormat(ImageFormat.PNG)
+        model.chooseSize(250)
+        model.applyEdit(Edit(turns = 1))
+        model.select(model.photos.last())
+        model.quickExport(share = true)
+        waitUntil { model.export != null }
+        val files = model.export!!.files
+        assertEquals(listOf("cat.png", "cat (2).png"), files.map { it.name })
+        assertEquals(250, model.quickKilobytes)
+        assertTrue(files.all { it.settings.format == ImageFormat.PNG && it.size <= 250_000 })
+        assertEquals(listOf(90 to 180, 160 to 80), files.map { file ->
+            val bytes = readFile(file.path)
+            assertTrue(bytes.copyOfRange(1, 4).decodeToString() == "PNG")
+            openImage(bytes).run { width to height }
+        })
+        assertTrue(readFile(files.last().path).contentEquals(model.result!!.bytes))
+        model.onShared()
+        model.chooseFormat(null)
+        waitUntil { model.isLoaded }
+        assertEquals(ImageFormat.JPG, model.settings!!.format)
+        model.chooseFormat(ImageFormat.PNG)
+        model.openAll(image("new.png", 90, 90))
+        assertNull(model.quickFormat)
+        assertEquals(ImageFormat.WEBP, model.settings!!.format)
+        model.close()
+    }
+
+    @Test
+    fun fittingChangesOnlyTheSettingsThatWorked() = runTest {
+        val model = ConverterViewModel(storage, device)
+        model.chooseLevel(Level.PROFESSIONAL)
+        model.openAll(image("cat.png", 1200, 900))
+        val before = model.result!!
+        assertTrue(before.fileSize > 4000)
+        model.fitToSize(4, 50, allowResize = false)
+        waitUntil { !model.isConverting }
+        assertEquals(Message.FIT_FAILED, model.message)
+        assertEquals(before, model.result)
+        assertTrue(model.canExport)
+        model.fitToSize(4, 50, allowResize = true)
+        waitUntil { !model.isConverting }
+        assertTrue(model.result!!.fileSize <= 4000)
+        assertEquals(model.result!!.size, model.settings!!.run { IntSize(width, height) })
+        model.close()
+    }
+
+    @Test
     fun savesABatchWithOneScaleAndOwnEdits() = runTest {
         val model = ConverterViewModel(storage, device)
         model.openAll(image("a.png", 100, 50), broken, image("a.png", 60, 80))

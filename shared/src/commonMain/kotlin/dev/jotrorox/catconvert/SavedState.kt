@@ -6,6 +6,8 @@ import kotlinx.serialization.json.Json
 /** What the app remembers when it is closed. Every field needs a default, for files of older versions. */
 @Serializable
 data class SavedState(
+    /** Null until the first launch, including after an upgrade. */
+    val level: Level? = null,
     /** Null follows the system. */
     val darkMode: Boolean? = null,
     // The choices last used, for the next photo. Keeping the location is left out on purpose:

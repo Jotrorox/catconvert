@@ -85,7 +85,7 @@ fun CompareScreen(model: ConverterViewModel) {
         decode = model::decode,
         onClose = { model.isComparing = false },
     ) {
-        CompressionSlider(settings, model::update)
+        if (!model.isBeginner) CompressionSlider(settings, model::update)
     }
 }
 

@@ -74,6 +74,7 @@ import dev.jotrorox.catconvert.resources.effort_normal
 import dev.jotrorox.catconvert.resources.effort_thorough
 import dev.jotrorox.catconvert.resources.encoder
 import dev.jotrorox.catconvert.resources.error_convert
+import dev.jotrorox.catconvert.resources.error_quick
 import dev.jotrorox.catconvert.resources.exporting
 import dev.jotrorox.catconvert.resources.filename
 import dev.jotrorox.catconvert.resources.format
@@ -141,7 +142,9 @@ fun ConverterScreen(model: ConverterViewModel) {
     val scrollState = rememberScrollState()
     val exporting = model.exporting
     val info = photo.video
-    if (exporting != null && (model.isBatch || info != null)) return ExportProgress(exporting, model.isLongExport, model::cancelExport)
+    if (exporting != null && (model.isBatch || info != null || model.isBeginner)) {
+        return ExportProgress(exporting, model.isLongExport, model::cancelExport)
+    }
 
     Page(scrollState) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -164,15 +167,25 @@ fun ConverterScreen(model: ConverterViewModel) {
             clip = model.clip,
             onZoom = { model.isComparing = model.original != null },
         )
-        if (model.conversionFailed) ErrorText(stringResource(Res.string.error_convert))
+        if (model.conversionFailed) {
+            ErrorText(stringResource(if (model.isBeginner) Res.string.error_quick else Res.string.error_convert))
+        }
+        if (model.isBeginner) QuickControls(model, photo, settings)
 
-        TextAction(
-            text = stringResource(Res.string.crop),
-            onClick = model::startCrop,
-            modifier = Modifier.align(Alignment.CenterHorizontally),
-            icon = Res.drawable.ic_crop,
-            enabled = model.original != null,
-        )
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+        ) {
+            TextAction(
+                text = stringResource(Res.string.crop),
+                onClick = model::startCrop,
+                icon = Res.drawable.ic_crop,
+                enabled = model.original != null,
+            )
+            if (model.isBeginner && info == null) QuickFormatMenu(model, photo)
+        }
+
+        if (model.isBeginner) return@Page
 
         if (model.isBatch) {
             Text(
@@ -181,6 +194,7 @@ fun ConverterScreen(model: ConverterViewModel) {
                 style = MaterialTheme.typography.bodyMedium,
             )
         }
+        OutputDetails(model, photo, settings)
         if (info != null && settings.video != null) VideoPanel(model, info, settings.video)
         FormatPanel(settings, model.losesAnimation, model.hasEffort, model::update)
         if (model.isBatch) ScalePanel(model, settings) else ResolutionPanel(settings, model)
@@ -217,6 +231,12 @@ private fun ExportProgress(progress: Progress, isLong: Boolean, onCancel: () -> 
         verticalArrangement = Arrangement.spacedBy(20.dp, Alignment.CenterVertically),
     ) {
         if (isLong) ProgressPermission()
+        if (!isLong) {
+            Spinner()
+            Text(stringResource(Res.string.converting), style = MaterialTheme.typography.titleMedium)
+            TextAction(stringResource(Res.string.cancel), onCancel)
+            return@Column
+        }
         val percent = "${(progress.fraction * 100).toInt()} %"
         Text(
             text = when (progress.total) {
@@ -262,7 +282,7 @@ private fun FormatPanel(
     onChange: (ConvertSettings) -> Unit,
 ) = Panel {
     var formatsOpen by rememberSaveable { mutableStateOf(false) }
-    var advancedOpen by rememberSaveable { mutableStateOf(false) }
+    var advancedOpen by rememberSaveable { mutableStateOf(true) }
     var qualityOpen by rememberSaveable { mutableStateOf(false) }
     val canBeLossless = !settings.writesVideo && settings.format in losslessFormats
     val isLossless = settings.isLossless
@@ -364,9 +384,6 @@ private fun EffortSlider(settings: ConvertSettings, enabled: Boolean, onChange: 
         style = MaterialTheme.typography.bodySmall,
     )
 }
-
-private val ConvertSettings.isLossless: Boolean
-    get() = !writesVideo && (!format.lossy || (lossless && format in losslessFormats))
 
 @Composable
 private fun CodecField(video: VideoSettings, onChange: (VideoSettings) -> Unit) {

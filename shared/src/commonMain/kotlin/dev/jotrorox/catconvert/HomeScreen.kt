@@ -29,6 +29,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import dev.jotrorox.catconvert.resources.Res
 import dev.jotrorox.catconvert.resources.app_name
+import dev.jotrorox.catconvert.resources.beginner_tip
 import dev.jotrorox.catconvert.resources.ic_info
 import dev.jotrorox.catconvert.resources.ic_upload
 import dev.jotrorox.catconvert.resources.logo
@@ -94,7 +95,8 @@ fun HomeScreen(model: ConverterViewModel, dark: Boolean) = Page {
     Panel {
         Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(painterResource(Res.drawable.ic_info), null, Modifier.size(36.dp))
-            Text(stringResource(Res.string.tip_text), style = MaterialTheme.typography.bodyMedium)
+            val tip = if (model.isBeginner) Res.string.beginner_tip else Res.string.tip_text
+            Text(stringResource(tip), style = MaterialTheme.typography.bodyMedium)
         }
     }
 }

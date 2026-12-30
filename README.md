@@ -13,6 +13,22 @@ leaves out the location unless you ask for it. Videos can be converted too, see
 below. The desktop app, which also converts audio and more kinds of video, lives on
 [`main`](https://github.com/Jotrorox/catconvert/tree/main).
 
+On first launch, choose **Beginner** or **Professional**. Change the level in
+Settings at any time between exports. Open photos and edits stay in place.
+
+- **Beginner**. Slide to a limit between 50 kB and 25 MB per photo. The slider
+  catches at 250 kB, 1 MB, 2 MB and [WhatsApp’s 16 MB image limit for iOS sharing](https://faq.whatsapp.com/425247423114725/?cms_platform=iphone&locale=en_US).
+  You can also tap any of those labels. Then tap **Make smaller** to save a copy or **Share** to open the share sheet. CatConvert tries
+  lower quality first, then reduces the dimensions if needed. **File type** beside
+  **Crop and rotate** changes the format for the current selection. **Automatic**
+  writes JPG for JPEG photos and WebP for other images, including animations.
+  Beginner mode leaves out original metadata. Videos use three size presets and can be muted.
+- **Professional**. Adjust the conversion settings yourself. **Fit to file size**
+  searches for settings for one image, starting at your chosen quality and
+  dimensions. You can set a minimum quality and decide whether to allow resizing.
+  Check the file size change, bits per pixel and the preview histogram before
+  exporting. Video size estimates are marked with ≈.
+
 Tap the preview to compare original and result in full screen, at up to 400 %.
 Batches are named by a pattern such as `{name}-{number}`, put together by tapping
 its parts. The history keeps copies of results and originals inside the app, up to

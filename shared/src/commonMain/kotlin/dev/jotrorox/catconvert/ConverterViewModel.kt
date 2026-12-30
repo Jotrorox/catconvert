@@ -20,7 +20,7 @@ import kotlinx.coroutines.withContext
 
 enum class Tab { SETTINGS, HOME, HISTORY }
 
-enum class Message { OPEN_FAILED, SOME_OPEN_FAILED, VIDEOS_LEFT_OUT, CONVERT_FAILED, SOME_CONVERT_FAILED, SAVE_FAILED }
+enum class Message { FIT_FAILED, OPEN_FAILED, SOME_OPEN_FAILED, VIDEOS_LEFT_OUT, CONVERT_FAILED, SOME_CONVERT_FAILED, SAVE_FAILED }
 
 /** Work on several photos: the one being worked on, counted from 1, and how many there are. */
 data class Progress(
@@ -56,6 +56,59 @@ class ConverterViewModel(private val storage: Storage, private val device: Devic
 
     private var saved by mutableStateOf(storage.load())
     val history: List<HistoryEntry> get() = saved.history
+    var level by mutableStateOf(saved.level)
+        private set
+    val isBeginner: Boolean get() = level == Level.BEGINNER
+    var quickKilobytes by mutableStateOf(DEFAULT_KILOBYTES)
+        private set
+    /** Null picks the format separately for each photo in the current selection. */
+    var quickFormat by mutableStateOf<ImageFormat?>(null)
+        private set
+    var videoPreset by mutableStateOf(VideoPreset.MEDIUM)
+        private set
+    private var quickMute = false
+
+    fun chooseLevel(new: Level) {
+        if (level == new || exporting != null || export != null) return
+        level = new
+        save { copy(level = new) }
+        if (photo != null) load()
+    }
+
+    private fun Photo.beginnerSettings() = quickSettings(videoPreset, quickMute, quickFormat)
+
+    fun chooseFormat(format: ImageFormat?) {
+        val photo = photo ?: return
+        if (!isBeginner || photo.video != null || exporting != null || quickFormat == format) return
+        if (format != null && format !in writableFormats) return
+        quickFormat = format
+        quickSettings = photo.beginnerSettings()
+        if (source != null) convert()
+    }
+
+    fun chooseSize(kilobytes: Int) {
+        val photo = photo ?: return
+        if (!isBeginner || photo.video != null || exporting != null) return
+        val size = kilobytes.coerceIn(IMAGE_SIZE_RANGE)
+        if (quickKilobytes == size) return
+        quickKilobytes = size
+        // Always start at the original resolution, even after dragging to a smaller limit.
+        quickSettings = photo.beginnerSettings()
+        if (source != null) convert(wait = true)
+    }
+
+    fun chooseVideoPreset(new: VideoPreset) {
+        if (videoPreset == new) return
+        videoPreset = new
+        quickSettings = photo?.beginnerSettings()
+        if (source != null) convert()
+    }
+
+    /** Apply a custom fit once, leaving the resulting dimensions and compression editable. */
+    fun fitToSize(kilobytes: Int, minimumQuality: Int, allowResize: Boolean) {
+        if (isBeginner || isBatch || photo?.video != null || isConverting || kilobytes <= 0) return
+        convert(limit = SizeLimit(kilobytes * 1000L, allowResize, minimumQuality.coerceIn(1, 100)))
+    }
 
     /** Null follows the system. */
     val darkMode: Boolean? get() = saved.darkMode
@@ -74,9 +127,10 @@ class ConverterViewModel(private val storage: Storage, private val device: Devic
     var opening by mutableStateOf<Progress?>(null)
         private set
 
-    /** The complete settings for [photo]. */
-    var settings by mutableStateOf<ConvertSettings?>(null)
-        private set
+    // Keep an unfinished professional conversion intact when switching levels.
+    private var manualSettings by mutableStateOf<ConvertSettings?>(null)
+    private var quickSettings by mutableStateOf<ConvertSettings?>(null)
+    val settings: ConvertSettings? get() = if (isBeginner) quickSettings else manualSettings
 
     /** The size of every photo in a batch, in percent. 0 stands for an empty field. */
     var scale by mutableStateOf(100)
@@ -201,7 +255,7 @@ class ConverterViewModel(private val storage: Storage, private val device: Devic
             val old = again?.settings
             if (old != null) {
                 changePhoto { copy(edit = old.edit, customName = again.name.substringBeforeLast('.')) }
-                settings = old.copy(
+                manualSettings = old.copy(
                     format = if (old.format in writableFormats) old.format else ImageFormat.JPG,
                     video = old.video?.run { copy(codec = codec.orWritable()) },
                 )
@@ -214,7 +268,7 @@ class ConverterViewModel(private val storage: Storage, private val device: Devic
                     frameRate = saved.animationFrameRate,
                 )
             }
-            settings = ConvertSettings(
+            manualSettings = ConvertSettings(
                 format = savedFormat,
                 compression = saved.compression.coerceIn(0, 100),
                 lossless = saved.lossless,
@@ -272,7 +326,10 @@ class ConverterViewModel(private val storage: Storage, private val device: Devic
 
     fun setPosition(time: Long) = updateVideo { info -> copy(position = time.coerceIn(0, info.duration)) }
 
-    fun setMute(mute: Boolean) = updateVideo { copy(mute = mute) }
+    fun setMute(mute: Boolean) {
+        if (isBeginner) quickMute = mute
+        updateVideo { copy(mute = mute) }
+    }
 
     private fun updateVideo(change: VideoSettings.(VideoInfo) -> VideoSettings) {
         val settings = settings ?: return
@@ -326,7 +383,12 @@ class ConverterViewModel(private val storage: Storage, private val device: Devic
         opening = null
         photos = emptyList()
         selectedId = -1
-        settings = null
+        manualSettings = null
+        quickSettings = null
+        quickMute = false
+        quickFormat = null
+        quickKilobytes = DEFAULT_KILOBYTES
+        videoPreset = VideoPreset.MEDIUM
         scale = 100
         source = null
         original = null
@@ -355,7 +417,7 @@ class ConverterViewModel(private val storage: Storage, private val device: Devic
 
     fun select(photo: Photo) {
         if (photo.id == selectedId) return
-        settings = settings?.let { if (isBatch) it.forBatch(photo) else it }
+        manualSettings = manualSettings?.let { if (isBatch) it.forBatch(photo) else it }
         selectedId = photo.id
         load()
     }
@@ -367,7 +429,9 @@ class ConverterViewModel(private val storage: Storage, private val device: Devic
     var namePattern by mutableStateOf(saved.namePattern)
 
     /** The name to save a photo under, without the extension. */
-    fun nameOf(photo: Photo): String = photo.customName ?: when {
+    fun nameOf(photo: Photo): String = when {
+        isBeginner -> photo.originalName.ifBlank { "CatConvert" }
+        photo.customName != null -> photo.customName
         !isBatch || namePattern.isBlank() -> photo.originalName
         else -> fillIn(namePattern) { part ->
             when (part) {
@@ -432,7 +496,11 @@ class ConverterViewModel(private val storage: Storage, private val device: Devic
         )
     }
 
-    private fun ConvertSettings.forPhoto(photo: Photo) = if (isBatch) forBatch(photo) else this
+    private fun ConvertSettings.forPhoto(photo: Photo) = when {
+        isBeginner -> photo.beginnerSettings()
+        isBatch -> forBatch(photo)
+        else -> this
+    }
 
     /** Whether every photo can be converted to the size asked for. */
     val hasValidSize: Boolean
@@ -481,12 +549,12 @@ class ConverterViewModel(private val storage: Storage, private val device: Devic
     fun applyEdit(edit: Edit) {
         cancelCrop()
         val old = photo ?: return
-        val settings = settings ?: return
+        val settings = manualSettings ?: return
         if (edit == old.edit) return
         val new = old.copy(edit = edit)
         changePhoto { new }
         videoPreview = null
-        this.settings = if (isBatch) {
+        manualSettings = if (isBatch) {
             settings.forBatch(new)
         } else {
             // The new part of the image keeps the scale that was chosen before.
@@ -508,6 +576,7 @@ class ConverterViewModel(private val storage: Storage, private val device: Devic
         val photo = photo ?: return
         loadJob?.cancel()
         conversion?.cancel()
+        if (isBeginner) quickSettings = photo.beginnerSettings()
         val position = settings?.video?.position ?: 0
         source = null
         if (photo.video != null) original?.let { videoPreview = it.preview }
@@ -553,12 +622,12 @@ class ConverterViewModel(private val storage: Storage, private val device: Devic
     fun update(new: ConvertSettings) {
         val old = settings
         if (new == old) return
-        settings = new
+        if (isBeginner) quickSettings = new else manualSettings = new
         if (new.video?.position != old?.video?.position) return load(wait = true)
         if (source != null) convert(wait = true) // Otherwise load() is about to do it.
     }
 
-    private fun convert(wait: Boolean = false) {
+    private fun convert(wait: Boolean = false, limit: SizeLimit? = null) {
         val photo = photo ?: return
         val source = source ?: return
         val settings = settings ?: return
@@ -566,27 +635,41 @@ class ConverterViewModel(private val storage: Storage, private val device: Devic
         conversionFailed = false
         isConverting = settings.hasValidSize(photo)
         if (!isConverting) return
+        val target = if (isBeginner && photo.video == null) photo.sizeLimit(quickKilobytes) else limit
         conversion = viewModelScope.launch {
             if (wait) delay(300) // Until the slider or the typing stops.
-            result = attempt {
+            var applied = settings
+            val preview = attempt {
                 val video = settings.video
                 if (photo.video != null && video != null && video.output != VideoOutput.PHOTO) {
                     return@attempt convertSample(photo, photo.video, settings, video)
                 }
                 withContext(worker) {
-                    val bytes = encodeImage(source, settings) { ensureActive() }
+                    val encoded = fitImage(settings, target) { candidate ->
+                        ensureActive()
+                        encodeImage(source, candidate) { ensureActive() }
+                    }
+                    applied = encoded.settings
+                    val bytes = encoded.bytes
                     ensureActive()
                     val isAnimated = source.isAnimated && settings.format.animated
                     Picture(
                         bytes = bytes,
                         edit = Edit(),
-                        size = IntSize(settings.width, settings.height),
+                        size = IntSize(applied.width, applied.height),
                         preview = decodePreview(bytes),
                         animation = if (isAnimated) Animation(bytes) else null,
                     )
                 }
             }
-            conversionFailed = result == null
+            if (limit != null && preview == null) {
+                // A failed fit leaves the previous preview and settings usable.
+                message = Message.FIT_FAILED
+            } else {
+                if (isBeginner) quickSettings = applied else manualSettings = applied
+                result = preview
+                conversionFailed = preview == null
+            }
             isConverting = false
         }
     }
@@ -641,11 +724,25 @@ class ConverterViewModel(private val storage: Storage, private val device: Devic
     suspend fun decode(picture: Picture, part: IntRect, maxSize: Int): ImageBitmap? =
         attempt { withContext(worker) { picture.decode(part, maxSize) } }
 
+    /** A second tap can come before the preview finishes. Wait for that exact preview, then export it. */
+    fun quickExport(share: Boolean) {
+        if (!isBeginner || exporting != null || export != null) return
+        val target = if (share) null else saveTargets.first()
+        if (!isConverting) return startExport(target)
+        exporting = Progress(1, photos.size)
+        exportJob = viewModelScope.launch {
+            loadJob?.join()
+            conversion?.join()
+            exporting = null
+            if (!conversionFailed) startExport(target)
+        }
+    }
+
     /** Converts all photos to files for [export]. Without a target they are shared. */
     fun startExport(target: SaveTarget?) {
         val settings = settings ?: return
         if (!canExport) return
-        save {
+        if (!isBeginner) save {
             val output = settings.video?.output
             copy(
                 format = if (output == null || output == VideoOutput.PHOTO) settings.format else format,
@@ -663,7 +760,10 @@ class ConverterViewModel(private val storage: Storage, private val device: Devic
             )
         }
         val jobs = photos.map { it to settings.forPhoto(it) }
-        val names = uniqueNames(photos.map { outputName(nameOf(it), settings.extension) })
+        val names = uniqueNames(jobs.map { (photo, options) -> outputName(nameOf(photo), options.extension) })
+        val limitKB = quickKilobytes.takeIf { isBeginner && settings.video == null }
+        val preview = result
+        val previewId = selectedId
         exporting = Progress(1, jobs.size)
         exportJob = viewModelScope.launch {
             val work = if (isLongExport) device.startWork() else null
@@ -671,14 +771,18 @@ class ConverterViewModel(private val storage: Storage, private val device: Devic
             var isHandedOver = false
             try {
                 folder = storage.newFolder()
-                val files = jobs.mapIndexedNotNull { index, (photo, settings) ->
+                val files = jobs.mapIndexedNotNull { index, (photo, options) ->
                     fun report(part: Float) {
                         val progress = Progress(index + 1, jobs.size, part)
                         exporting = progress
                         work?.report(progress.fraction)
                     }
                     report(0f)
-                    attempt { writeOutput(photo, settings, names[index], "$folder/${names[index]}", ::report) }
+                    val converted = preview?.takeIf { photo.id == previewId }
+                    val actual = if (converted != null) settings else options
+                    attempt {
+                        writeOutput(photo, actual, names[index], "$folder/${names[index]}", converted, limitKB, ::report)
+                    }
                 }
                 if (files.isEmpty()) {
                     message = Message.CONVERT_FAILED
@@ -715,6 +819,8 @@ class ConverterViewModel(private val storage: Storage, private val device: Devic
         settings: ConvertSettings,
         name: String,
         path: String,
+        converted: Picture?,
+        limitKB: Int?,
         onProgress: (Float) -> Unit,
     ): OutputFile {
         if (photo.video != null && settings.video?.output != VideoOutput.PHOTO) {
@@ -726,12 +832,19 @@ class ConverterViewModel(private val storage: Storage, private val device: Devic
             }
             return OutputFile(photo.id, name, photo.name, path, fileSize(path), settings)
         }
-        val converted = result.takeIf { photo.id == selectedId }
         return withContext(worker) {
-            val bytes = converted?.bytes ?: encodeImage(openImage(readFile(photo.path)), settings) { ensureActive() }
+            val encoded = if (converted != null) {
+                EncodedImage(settings, converted.bytes)
+            } else {
+                val source = openImage(readFile(photo.path))
+                fitImage(settings, limitKB?.let(photo::sizeLimit)) { candidate ->
+                    ensureActive()
+                    encodeImage(source, candidate) { ensureActive() }
+                }
+            }
             ensureActive()
-            writeFile(path, bytes)
-            OutputFile(photo.id, name, photo.name, path, bytes.size.toLong(), settings)
+            writeFile(path, encoded.bytes)
+            OutputFile(photo.id, name, photo.name, path, encoded.bytes.size.toLong(), encoded.settings)
         }
     }
 
@@ -773,7 +886,7 @@ class ConverterViewModel(private val storage: Storage, private val device: Devic
             }
             else -> {
                 message = Message.SOME_CONVERT_FAILED
-                settings = settings?.forBatch(left.first())
+                manualSettings = manualSettings?.forBatch(left.first())
                 // A single photo has no pattern, but should be called as was planned.
                 photos = left.singleOrNull()?.let { listOf(it.copy(customName = nameOf(it))) } ?: left
                 selectedId = left.first().id

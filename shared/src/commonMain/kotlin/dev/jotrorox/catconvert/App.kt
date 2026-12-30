@@ -33,6 +33,7 @@ import androidx.navigationevent.compose.rememberNavigationEventState
 import dev.jotrorox.catconvert.resources.Res
 import dev.jotrorox.catconvert.resources.error_convert
 import dev.jotrorox.catconvert.resources.error_convert_some
+import dev.jotrorox.catconvert.resources.error_fit
 import dev.jotrorox.catconvert.resources.error_open
 import dev.jotrorox.catconvert.resources.error_open_some
 import dev.jotrorox.catconvert.resources.error_save
@@ -45,15 +46,21 @@ fun App(inbox: Inbox = remember { Inbox() }) {
     val storage = rememberStorage()
     val device = rememberDevice()
     val model = viewModel { ConverterViewModel(storage, device) }
-    LaunchedEffect(inbox) { for (images in inbox.images) model.open(images) }
-    SendExports(model)
 
     val dark = model.darkMode ?: isSystemInDarkTheme()
     SystemTheme(model.darkMode)
     CatConvertTheme(dark) {
+        // Leave shares in the inbox until the user has chosen how to open them.
+        if (model.level == null) {
+            LevelScreen(dark, model::chooseLevel)
+            return@CatConvertTheme
+        }
+        LaunchedEffect(inbox) { for (images in inbox.images) model.open(images) }
+        SendExports(model)
         val snackbars = remember { SnackbarHostState() }
         LaunchedEffect(model.message) {
             val text = when (model.message ?: return@LaunchedEffect) {
+                Message.FIT_FAILED -> Res.string.error_fit
                 Message.OPEN_FAILED -> Res.string.error_open
                 Message.SOME_OPEN_FAILED -> Res.string.error_open_some
                 Message.VIDEOS_LEFT_OUT -> Res.string.videos_left_out

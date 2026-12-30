@@ -202,7 +202,8 @@ actual fun rememberImageSharer(): (List<OutputFile>) -> Unit {
     val context = LocalContext.current
     return { files ->
         val uris = files.map { FileProvider.getUriForFile(context, "${context.packageName}.files", File(it.path)) }
-        val intent = ShareCompat.IntentBuilder(context).setType(files.first().settings.mimeType)
+        val type = files.map { it.settings.mimeType }.distinct().singleOrNull() ?: "image/*"
+        val intent = ShareCompat.IntentBuilder(context).setType(type)
         for (uri in uris) intent.addStream(uri)
         intent.startChooser()
     }

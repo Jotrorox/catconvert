@@ -395,11 +395,13 @@ fun ValueSlider(
     enabled: Boolean = true,
     /** How many places it snaps to between the ends. 0 lets it move freely. */
     steps: Int = 0,
+    /** Visual marks independent of the slider's steps. */
+    marks: List<Float> = emptyList(),
+    source: MutableInteractionSource = remember { MutableInteractionSource() },
 ) {
     val colors = MaterialTheme.colorScheme
     val state = remember(range, steps) { SliderState(value, steps, trackRange = range) }
     state.value = value
-    val source = remember { MutableInteractionSource() }
     Slider(
         state = state,
         onValueChange = onValueChange,
@@ -410,7 +412,13 @@ fun ValueSlider(
         track = {
             Canvas(Modifier.fillMaxWidth().height(8.dp)) {
                 drawTrack(colors.outlineVariant, 0f, 1f)
-                drawTrack(colors.primary, 0f, range.fractionOf(state.value))
+                val progress = range.fractionOf(state.value)
+                drawTrack(colors.primary, 0f, progress)
+                for (mark in marks) {
+                    val x = if (layoutDirection == LayoutDirection.Ltr) mark else 1 - mark
+                    val color = if (mark <= progress) colors.onPrimary else colors.primary
+                    drawCircle(color, 2.5.dp.toPx(), Offset(size.width * x, center.y))
+                }
             }
         },
     )
@@ -478,7 +486,7 @@ private fun DrawScope.drawTrack(color: Color, from: Float, to: Float) {
     drawRoundRect(color, Offset(left - edge, 0f), Size(width, size.height), CornerRadius(size.height / 2))
 }
 
-private val THUMB_SIZE = 26.dp
+internal val THUMB_SIZE = 26.dp
 
 @Composable
 fun Menu(open: Boolean, onClose: () -> Unit, content: @Composable ColumnScope.() -> Unit) = DropdownMenu(
@@ -493,15 +501,23 @@ fun Menu(open: Boolean, onClose: () -> Unit, content: @Composable ColumnScope.()
 )
 
 @Composable
-fun MenuItem(text: String, onClick: () -> Unit) = Box(
+fun MenuItem(text: String, selected: Boolean? = null, onClick: () -> Unit) = Box(
     modifier = Modifier
         .fillMaxWidth()
-        .clickable(role = Role.Button, onClick = onClick)
+        .then(
+            if (selected == null) Modifier.clickable(role = Role.Button, onClick = onClick)
+            else Modifier.selectable(selected, role = Role.RadioButton, onClick = onClick),
+        )
         .heightIn(min = 46.dp)
         .padding(horizontal = 18.dp),
     contentAlignment = Alignment.CenterStart,
 ) {
-    Text(text, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyMedium)
+    val colors = MaterialTheme.colorScheme
+    if (selected == true) {
+        Text(text, color = colors.primary, style = MaterialTheme.typography.titleSmall)
+    } else {
+        Text(text, color = colors.onSurface, style = MaterialTheme.typography.bodyMedium)
+    }
 }
 
 @Composable
