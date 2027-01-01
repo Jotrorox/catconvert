@@ -125,6 +125,17 @@ version; `-Pcatconvert.abis=` in `mise.toml` picks another one.
 To run on iOS, open `iosApp/iosApp.xcodeproj` in Xcode and press Run. Xcode
 builds the Kotlin framework itself.
 
+## Website
+
+Open [website/index.html](website/index.html) in a browser to preview the
+mobile site. The HTML, CSS, JavaScript, images and fonts are ready to serve
+directly from `website/`.
+
+The [deployment workflow](.github/workflows/website.yml) publishes that folder
+to [GitHub Pages](https://jotrorox.github.io/catconvert/) when a push to
+`mobile-app` changes the site or the workflow. The Pages source is GitHub
+Actions and the `github-pages` environment allows the `mobile-app` branch.
+
 ## Layout
 
 ```

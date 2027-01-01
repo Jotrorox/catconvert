@@ -1,0 +1,402 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>CatConvert — Offline photo &amp; video converter</title>
+    <meta
+      name="description"
+      content="Convert, crop and compress photos and videos offline with CatConvert for iPhone and Android. Your files stay on your phone."
+    />
+    <meta name="theme-color" content="#101b1c" />
+    <link rel="canonical" href="https://jotrorox.github.io/catconvert/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="CatConvert — Offline photo &amp; video converter" />
+    <meta
+      property="og:description"
+      content="Convert, crop and compress photos and videos offline on iPhone and Android."
+    />
+    <meta property="og:url" content="https://jotrorox.github.io/catconvert/" />
+    <meta property="og:image" content="https://jotrorox.github.io/catconvert/images/alpine.webp" />
+    <meta property="og:image:alt" content="A hiker facing the mountains at sunset." />
+    <link rel="icon" href="images/logo.svg" />
+    <link rel="stylesheet" href="styles.css" />
+    <script defer src="site.js"></script>
+  </head>
+  <body id="top">
+    <header class="wrap">
+      <div class="nav-inner">
+        <a class="brand" href="#top">
+          <img src="images/logo.svg" alt="" width="44" height="44" />
+          CatConvert
+        </a>
+        <nav aria-label="Main">
+          <a href="#the-edit">The edit</a>
+          <a href="#formats">Formats</a>
+          <a href="#faq">FAQ</a>
+        </nav>
+        <div class="actions">
+          <button aria-haspopup="dialog" aria-controls="access" class="pill get">
+            Get the app
+            <svg aria-hidden="true" viewBox="0 0 24 24">
+              <path d="M7 7h10v10" />
+              <path d="M7 17 17 7" />
+            </svg>
+          </button>
+
+          <button class="icon-btn menu" aria-controls="mobile-nav" aria-expanded="false" aria-label="Menu">
+            <svg aria-hidden="true" viewBox="0 0 24 24">
+              <path d="M4 5h16" />
+              <path d="M4 12h16" />
+              <path d="M4 19h16" />
+            </svg>
+          </button>
+        </div>
+      </div>
+      <nav id="mobile-nav" aria-label="Mobile" hidden>
+        <a href="#the-edit">The edit</a>
+        <a href="#formats">Formats</a>
+        <a href="#faq">FAQ</a>
+      </nav>
+    </header>
+    <main>
+      <div class="story">
+        <div class="stage">
+          <div class="visual" aria-hidden="true">
+            <div class="device">
+              <div class="device-top">
+                <svg aria-hidden="true" viewBox="0 0 24 24">
+                  <path d="m15 18-6-6 6-6" />
+                </svg>
+                Alps.heic
+                <svg aria-hidden="true" viewBox="0 0 24 24">
+                  <circle cx="12" cy="12" r="1" />
+                  <circle cx="19" cy="12" r="1" />
+                  <circle cx="5" cy="12" r="1" />
+                </svg>
+              </div>
+              <div class="device-bottom">
+                <div class="device-readout">
+                  <span>
+                    Original
+                    <b>8.4 MB</b>
+                  </span>
+                  <span>
+                    Result
+                    <b id="file-size">980 KB</b>
+                  </span>
+                </div>
+                <div class="device-setting">
+                  Maximum file size
+                  <span>1 MB</span>
+                </div>
+                <div class="size-track"><i></i></div>
+                <div class="device-submit">Make smaller</div>
+              </div>
+            </div>
+            <span class="print-border"></span>
+            <div class="shot"><img fetchpriority="high" src="images/alpine.webp" alt="" /></div>
+            <div class="crop-lines">
+              <i></i>
+              <i></i>
+              <i></i>
+              <i></i>
+            </div>
+            <div class="saved">
+              <svg aria-hidden="true" viewBox="0 0 24 24">
+                <path d="M20 6 9 17l-5-5" />
+              </svg>
+              Alps.jpg
+              <span>980 KB</span>
+            </div>
+          </div>
+          <div class="opening">
+            <h1>
+              Big views.
+              <em>Small files.</em>
+            </h1>
+            <p>Convert photos and videos offline, wherever you go.</p>
+            <a class="scroll-start" href="#the-edit">
+              Scroll to edit
+              <svg aria-hidden="true" viewBox="0 0 24 24">
+                <path d="M12 5v14" />
+                <path d="m19 12-7 7-7-7" />
+              </svg>
+            </a>
+          </div>
+          <div class="chapters">
+            <section>
+              <span>
+                <svg aria-hidden="true" viewBox="0 0 24 24">
+                  <path d="M6 2v14a2 2 0 0 0 2 2h14" />
+                  <path d="M18 22V8a2 2 0 0 0-2-2H2" />
+                </svg>
+                Crop
+              </span>
+              <h2>Frame the shot.</h2>
+              <p>
+                Keep the peaks, lose the edges. Crop freely or choose a square, portrait, or widescreen frame.
+              </p>
+            </section>
+            <section>
+              <span>
+                <svg aria-hidden="true" viewBox="0 0 24 24">
+                  <path d="M10 5H3" />
+                  <path d="M12 19H3" />
+                  <path d="M14 3v4" />
+                  <path d="M16 17v4" />
+                  <path d="M21 12h-9" />
+                  <path d="M21 19h-5" />
+                  <path d="M21 5h-7" />
+                  <path d="M8 10v4" />
+                  <path d="M8 12H3" />
+                </svg>
+                Compress
+              </span>
+              <h2>Fit the limit.</h2>
+              <p>
+                Set a target for your photo. CatConvert adjusts the quality, then the dimensions if needed, to
+                get it under 1 MB.
+              </p>
+            </section>
+            <section>
+              <span>
+                <svg aria-hidden="true" viewBox="0 0 24 24">
+                  <path d="M12 2v13" />
+                  <path d="m16 6-4-4-4 4" />
+                  <path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8" />
+                </svg>
+                Share
+              </span>
+              <h2>Take it with you.</h2>
+              <p>
+                Save a smaller JPG straight to your phone. The original stays untouched and the entire edit
+                works offline.
+              </p>
+              <button class="pill" aria-haspopup="dialog" aria-controls="access">
+                Get CatConvert
+                <svg aria-hidden="true" viewBox="0 0 24 24">
+                  <path d="M7 7h10v10" />
+                  <path d="M7 17 17 7" />
+                </svg>
+              </button>
+            </section>
+          </div>
+          <div class="story-controls wrap">
+            <a href="#top" aria-label="Restart the edit">
+              <svg aria-hidden="true" viewBox="0 0 24 24">
+                <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+                <path d="M3 3v5h5" />
+              </svg>
+            </a>
+            <div class="story-track"><i></i></div>
+            <a href="#formats">
+              Skip the edit
+              <svg aria-hidden="true" viewBox="0 0 24 24">
+                <path d="M12 5v14" />
+                <path d="m19 12-7 7-7-7" />
+              </svg>
+            </a>
+          </div>
+        </div>
+        <div id="the-edit" aria-hidden="true"></div>
+      </div>
+      <section class="formats section wrap" id="formats">
+        <h2>Choose your format.</h2>
+        <div class="format-options" role="group" aria-label="Explore output formats">
+          <button
+            data-format="A practical choice for sharing photos. Transparent areas become white."
+            aria-pressed="true"
+          >
+            JPG
+          </button>
+          <button
+            data-format="Keeps sharp edges and transparency with lossless compression."
+            aria-pressed="false"
+          >
+            PNG
+          </button>
+          <button
+            data-format="Supports stills, transparency and animation. Lossless export is available on iOS and Android 11 or later."
+            aria-pressed="false"
+          >
+            WebP
+          </button>
+          <button
+            data-format="Uses the phone’s built-in encoder. Android needs version 9 or later and an HEVC encoder. Transparency turns white on Android."
+            aria-pressed="false"
+          >
+            HEIC
+          </button>
+          <button
+            data-format="Choose lossy or lossless compression and adjust encoder effort in Professional mode."
+            aria-pressed="false"
+          >
+            AVIF
+          </button>
+          <button
+            data-format="Make a loop from a video or animation, with up to 256 colors per frame."
+            aria-pressed="false"
+          >
+            GIF
+          </button>
+          <button
+            data-format="Save still or animated images, with an option for lossless compression."
+            aria-pressed="false"
+          >
+            JPEG XL
+          </button>
+          <button
+            data-format="Trim, crop and mute video. Export with H.264 or H.265 when your device supports it."
+            aria-pressed="false"
+          >
+            MP4
+          </button>
+        </div>
+        <p class="format-info" aria-live="polite">
+          A practical choice for sharing photos. Transparent areas become white.
+        </p>
+      </section>
+      <section class="faq section wrap" id="faq">
+        <h2>
+          Questions
+          <br />
+          &amp; answers.
+        </h2>
+        <div>
+          <details>
+            <summary>
+              Do I need an internet connection?
+              <svg aria-hidden="true" viewBox="0 0 24 24">
+                <path d="M5 12h14" />
+                <path d="M12 5v14" />
+              </svg>
+            </summary>
+            <p>
+              No. Your phone handles every conversion, including video. You can use CatConvert in airplane
+              mode.
+            </p>
+          </details>
+          <details>
+            <summary>
+              What happens to my original?
+              <svg aria-hidden="true" viewBox="0 0 24 24">
+                <path d="M5 12h14" />
+                <path d="M12 5v14" />
+              </svg>
+            </summary>
+            <p>
+              CatConvert saves a new copy. You can share it straight away or reopen recent conversions from
+              History. History uses up to 500 MB on your phone and skips files over 100 MB.
+            </p>
+          </details>
+          <details>
+            <summary>
+              Can I convert a whole album?
+              <svg aria-hidden="true" viewBox="0 0 24 24">
+                <path d="M5 12h14" />
+                <path d="M12 5v14" />
+              </svg>
+            </summary>
+            <p>
+              Select several photos and set a size limit for each. You can also give the batch a naming
+              pattern. Videos are converted one at a time.
+            </p>
+          </details>
+          <details>
+            <summary>
+              Will my location be included?
+              <svg aria-hidden="true" viewBox="0 0 24 24">
+                <path d="M5 12h14" />
+                <path d="M12 5v14" />
+              </svg>
+            </summary>
+            <p>
+              Beginner mode removes the original metadata. In Professional mode, you can keep metadata and
+              choose separately whether to include location.
+            </p>
+          </details>
+          <details>
+            <summary>
+              Can I switch between modes?
+              <svg aria-hidden="true" viewBox="0 0 24 24">
+                <path d="M5 12h14" />
+                <path d="M12 5v14" />
+              </svg>
+            </summary>
+            <p>
+              Yes. Switch between Beginner and Professional in Settings between exports. Open photos and edits
+              stay in place.
+            </p>
+          </details>
+        </div>
+      </section>
+    </main>
+    <footer class="wrap">
+      <a class="brand" href="#top">
+        <img src="images/logo.svg" alt="" width="44" height="44" />
+        CatConvert
+      </a>
+      <div>
+        <a href="https://github.com/Jotrorox/catconvert/tree/mobile-app">
+          GitHub
+          <svg aria-hidden="true" viewBox="0 0 24 24">
+            <path d="M7 7h10v10" />
+            <path d="M7 17 17 7" />
+          </svg>
+        </a>
+        <a href="#top">
+          Back to top
+          <svg aria-hidden="true" viewBox="0 0 24 24">
+            <path d="m5 12 7-7 7 7" />
+            <path d="M12 19V5" />
+          </svg>
+        </a>
+      </div>
+    </footer>
+    <dialog id="access" aria-labelledby="access-title">
+      <div class="panel-top">
+        <h2 id="access-title">CatConvert for mobile</h2>
+        <button aria-label="Close" id="close-access">
+          <svg aria-hidden="true" viewBox="0 0 24 24">
+            <path d="M18 6 6 18" />
+            <path d="m6 6 12 12" />
+          </svg>
+        </button>
+      </div>
+      <p>
+        The current mobile build is available as source code. Choose your platform for build and install
+        instructions on GitHub.
+      </p>
+      <a href="https://github.com/Jotrorox/catconvert/tree/mobile-app#run" class="panel-link">
+        <svg aria-hidden="true" viewBox="0 0 24 24">
+          <rect x="6" y="2" width="12" height="20" rx="2" ry="2" />
+          <path d="M12 18h.01" />
+        </svg>
+        <span>
+          Android
+          <small>Build with the Android SDK</small>
+        </span>
+        <svg aria-hidden="true" viewBox="0 0 24 24">
+          <path d="M7 7h10v10" />
+          <path d="M7 17 17 7" />
+        </svg>
+      </a>
+      <a href="https://github.com/Jotrorox/catconvert/tree/mobile-app#setup" class="panel-link">
+        <svg aria-hidden="true" viewBox="0 0 24 24">
+          <path d="M5 4a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2h-4.4" />
+          <path d="M7 18h.01" />
+          <rect x="3" y="8" width="8" height="14" rx="2" />
+        </svg>
+        <span>
+          iPhone
+          <small>Build with Xcode on a Mac</small>
+        </span>
+        <svg aria-hidden="true" viewBox="0 0 24 24">
+          <path d="M7 7h10v10" />
+          <path d="M7 17 17 7" />
+        </svg>
+      </a>
+    </dialog>
+  </body>
+</html>
